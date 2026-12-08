@@ -13,6 +13,17 @@ export function isVerifiedAggregateRecord(record) {
   return dataOrigin(record) !== 'demo'
 }
 
+/**
+ * Service demand, weight and sales come from records whose service, weight and
+ * amount are real: orders recorded in the system and the client's logbook
+ * transactions (August 1 to November 5, 2026). Logbook records do not identify
+ * the customer or the time, so customer and turnaround indicators stay live.
+ */
+export function isClientServiceRecord(record) {
+  const origin = dataOrigin(record)
+  return origin === 'live' || origin === 'client_logbook'
+}
+
 function uniqueOrders(orders = []) {
   const seen = new Set()
   return orders.filter((order, index) => {

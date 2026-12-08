@@ -45,6 +45,7 @@ import {
   branchPerformance,
   isLiveOperationalRecord,
   isVerifiedAggregateRecord,
+  isClientServiceRecord,
 } from '../utils/analyticsMetrics'
 import { buildAnalyticsReport } from '../utils/analyticsReport'
 import { UNAVAILABLE_DECISION_INSIGHTS } from '../utils/decisionAreas'
@@ -345,7 +346,7 @@ export default function Analytics() {
     const expenseData = (expensesRes.data || []).filter(isVerifiedAggregateRecord);
     const staffById = new Map((staffRes.data || []).map((staff) => [staff.id, staff.full_name || "Unassigned staff"]));
     const inventoryData = inventoryRes.data || [];
-    const serviceItems = (serviceItemsRes.data || []).filter((item) => item.orders?.status !== 'cancelled' && isLiveOperationalRecord(item.orders));
+    const serviceItems = (serviceItemsRes.data || []).filter((item) => item.orders?.status !== 'cancelled' && isClientServiceRecord(item.orders));
     const newCustomerData = (customersRes.data || []).filter(isLiveOperationalRecord);
 
     setOrders(orderData);
@@ -1011,7 +1012,7 @@ Rules:
               </div>
               <h3 style={{ margin: 0 }}>Operational Performance</h3>
             </div>
-            <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)" }}>Service, customer, balance, and turnaround indicators use live operational records only. Verified reconstructed history remains available only for aggregate branch totals and forecasting.</p>
+            <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)" }}>Sales, service, and branch figures include the client's logbook records (August 1 to November 5, 2026), with gaps where entries were damaged or lost. Customer, balance, and turnaround indicators use orders recorded in the system only, because the logbook records did not identify the customer or the time of each transaction.</p>
           </div>
         </div>
 
