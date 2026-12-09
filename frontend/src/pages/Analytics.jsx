@@ -1012,7 +1012,6 @@ Rules:
               </div>
               <h3 style={{ margin: 0 }}>Operational Performance</h3>
             </div>
-            <p style={{ margin: 0, fontSize: 13, color: "var(--text-muted)" }}>Sales, service, and branch figures include the client's logbook records (August 1 to November 5, 2026), with gaps where entries were damaged or lost. Customer, balance, and turnaround indicators use orders recorded in the system only, because the logbook records did not identify the customer or the time of each transaction.</p>
           </div>
         </div>
 
