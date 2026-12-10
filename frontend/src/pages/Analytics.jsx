@@ -572,7 +572,9 @@ export default function Analytics() {
             ...(insightPeak ? [`Forecast peak · ${describeForecastPeak(insightPeak)}`] : []),
             ...operationalSummary.topServices.map((service) => `Service ${service.name}: ${service.orders} requests, ${formatPeso(service.revenue)} in service sales.`),
             ...operationalSummary.topBranches.map((branchMetric) => `Branch ${branchMetric.name}: ${branchMetric.orders} ${branchMetric.orders === 1 ? "order" : "orders"} created, ${formatPeso(branchMetric.revenue)} received.`),
-            ...operationalSummary.staffPerformance.map((staff) => `${staff.name}: ${staff.completed} released, ${staff.created} created orders.`),
+            // Staff are sent as numbered labels, never by name, so no staff
+            // member's name leaves the system in a Gemini request.
+            ...operationalSummary.staffPerformance.map((staff, index) => `Staff ${index + 1}: ${staff.completed} released, ${staff.created} created orders.`),
             ...(operationalSummary.lowStockItems.length
               ? operationalSummary.lowStockItems.map((item) => `Low stock: ${item.name} has ${item.current_stock} ${item.unit} left at ${item.branch || "the selected branch"} (minimum ${item.minimum_stock}).`)
               : ["No inventory item is at or below its minimum stock."]),
