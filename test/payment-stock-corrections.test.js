@@ -6,6 +6,8 @@ import { PGlite } from '@electric-sql/pglite'
 const MAIN = '00000000-0000-0000-0000-00000000000a'
 const ADMIN = '00000000-0000-0000-0000-0000000000a0'
 const STAFF = '00000000-0000-0000-0000-0000000000a1'
+const OTHER_STAFF = '00000000-0000-0000-0000-0000000000a2'
+const OTHER_BRANCH = '00000000-0000-0000-0000-00000000000b'
 
 // Only the tables and triggers the correction migration touches.
 async function database(t) {
@@ -14,13 +16,16 @@ async function database(t) {
   await db.exec(`
     CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE TABLE public.staff (id uuid PRIMARY KEY, role text, branch_id uuid, deleted_at timestamptz);
-    INSERT INTO public.staff VALUES ('${ADMIN}', 'admin', NULL, NULL), ('${STAFF}', 'staff', '${MAIN}', NULL);
+    INSERT INTO public.staff VALUES ('${ADMIN}', 'admin', NULL, NULL), ('${STAFF}', 'staff', '${MAIN}', NULL),
+      ('${OTHER_STAFF}', 'staff', '${OTHER_BRANCH}', NULL);
+    CREATE TABLE public.settings (status_undo_seconds integer);
+    INSERT INTO public.settings VALUES (60);
     CREATE TABLE public.orders (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_number text, status text,
       branch_id uuid, total_price numeric(12,2), amount_paid numeric(12,2) DEFAULT 0, payment_status text DEFAULT 'unpaid',
       last_updated_by_staff_id uuid);
     CREATE TABLE public.payments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id uuid NOT NULL REFERENCES public.orders(id),
       amount numeric(12,2) NOT NULL CHECK (amount > 0), payment_method text NOT NULL, payment_status text NOT NULL,
-      payment_date timestamptz, paid_at timestamptz NOT NULL DEFAULT now(), received_by_staff_id uuid,
+      payment_date timestamptz, paid_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now(), received_by_staff_id uuid,
       source text NOT NULL DEFAULT 'release_collection', updated_at timestamptz);
     CREATE FUNCTION public.prevent_payment_ledger_mutation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'append-only'; END $$;
     CREATE TRIGGER tr_payments_append_only BEFORE UPDATE OR DELETE ON public.payments
@@ -35,6 +40,7 @@ async function database(t) {
       created_at timestamptz NOT NULL DEFAULT now());
   `)
   await db.exec(await readFile(new URL('../supabase_migrations/20261210_payment_and_stock_corrections.sql', import.meta.url), 'utf8'))
+  await db.exec(await readFile(new URL('../supabase_migrations/20261210_z_staff_payment_correction_window.sql', import.meta.url), 'utf8'))
   return db
 }
 
@@ -93,11 +99,10 @@ test('a payment recorded by mistake is corrected to zero', async t => {
   assert.equal(count, 2, 'no new entry is added for a zero amount')
 })
 
-test('payment corrections need an administrator, a reason, and stay within the order total', async t => {
+test('payment corrections need a reason, and stay within the order total', async t => {
   const db = await database(t)
   const orderId = await paidOrder(db, 220, [[200, '2026-12-01T03:00:00Z']])
   const { rows: [entry] } = await db.query('SELECT id FROM public.payments WHERE order_id = $1', [orderId])
-  await assert.rejects(correct(db, entry.id, STAFF, 180, 'Short'), /Only an administrator/)
   await assert.rejects(correct(db, entry.id, ADMIN, 180, '   '), /reason/)
   await assert.rejects(correct(db, entry.id, ADMIN, 250, 'Too much'), /more than the order total/)
   await assert.rejects(correct(db, entry.id, ADMIN, 200, 'Same'), /same as the recorded amount/)
@@ -123,4 +128,39 @@ test('a stock correction needs an administrator and a reason, and records the st
   assert.equal(Number(adjustment.quantity_change), -2)
   assert.equal(adjustment.reason, 'Recount found 2 fewer')
   assert.equal(adjustment.created_by_staff_id, ADMIN)
+})
+
+test('staff correct only their own payment, at their branch, within the correction window', async t => {
+  const db = await database(t)
+  const { rows: [{ staff_payment_correction_minutes: minutes }] } = await db.query('SELECT staff_payment_correction_minutes FROM public.settings')
+  assert.equal(minutes, 10, 'the window starts at 10 minutes')
+  await assert.rejects(db.query('UPDATE public.settings SET staff_payment_correction_minutes = 0'), /check/)
+
+  const orderId = await paidOrder(db, 300, [[100, '2026-12-01T03:00:00Z'], [80, '2026-12-01T04:00:00Z']])
+  const { rows: [first, second] } = await db.query('SELECT id FROM public.payments WHERE order_id = $1 ORDER BY paid_at', [orderId])
+  await db.query(`INSERT INTO public.payments(order_id, amount, payment_method, payment_status, received_by_staff_id)
+    VALUES ($1, 50, 'cash', 'partial', $2)`, [orderId, ADMIN])
+  const { rows: [byAdmin] } = await db.query('SELECT id FROM public.payments WHERE received_by_staff_id = $1', [ADMIN])
+
+  await assert.rejects(correct(db, byAdmin.id, STAFF, 40, 'Short'), /payment you recorded yourself/)
+  await assert.rejects(correct(db, first.id, OTHER_STAFF, 90, 'Short'), /your branch/)
+
+  const { rows: [order] } = await correct(db, second.id, STAFF, 70, 'Counted 10 short')
+  assert.equal(Number(order.amount_paid), 220)
+  const { rows: [fixed] } = await db.query('SELECT * FROM public.payments WHERE corrects_payment_id = $1', [second.id])
+  assert.equal(fixed.source, 'staff_correction')
+  await assert.rejects(correct(db, fixed.id, STAFF, 60, 'Again'), /payment you recorded yourself/, 'staff cannot re-correct a correction')
+  const { rows: [audit] } = await db.query(`SELECT * FROM public.audit_logs WHERE action = 'payment_corrected'`)
+  assert.equal(audit.actor_staff_id, STAFF)
+  assert.equal(audit.source, 'staff_correction')
+
+  await db.exec(`ALTER TABLE public.payments DISABLE TRIGGER tr_payments_append_only;
+    UPDATE public.payments SET created_at = now() - interval '11 minutes' WHERE id = '${first.id}';
+    ALTER TABLE public.payments ENABLE TRIGGER tr_payments_append_only;`)
+  await assert.rejects(correct(db, first.id, STAFF, 90, 'Late'), /10 minute correction window .* has passed/)
+  await db.query('UPDATE public.settings SET staff_payment_correction_minutes = 15')
+  const { rows: [later] } = await correct(db, first.id, STAFF, 90, 'Counted 10 short')
+  assert.equal(Number(later.amount_paid), 210)
+  const { rows: [adminFix] } = await correct(db, byAdmin.id, ADMIN, 0, 'Recorded by mistake')
+  assert.equal(Number(adminFix.amount_paid), 160, 'administrators have no time limit')
 })

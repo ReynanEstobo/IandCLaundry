@@ -416,6 +416,7 @@ function validateResourcePayload(table, payload, operation) {
       wholeNumber('eta_buffer_minutes', 'ETA safety buffer', 0, 1_440)
       wholeNumber('eta_min_completed_orders', 'Minimum completed orders', 1, 1_000)
       wholeNumber('status_undo_seconds', 'Staff undo window', 1, 3_600)
+      wholeNumber('staff_payment_correction_minutes', 'Staff payment correction window', 1, 1_440)
       wholeNumber('loyalty_discount_milestone', 'Discount reward order', 1, 1_000)
       wholeNumber('loyalty_free_load_milestone', 'Free load order', 2, 1_000)
       wholeNumber('loyalty_discount_percent', 'Discount percentage', 1, 100)

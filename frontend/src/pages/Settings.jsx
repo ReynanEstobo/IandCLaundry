@@ -137,6 +137,7 @@ export default function Settings() {
   const [etaBufferMinutes, setEtaBufferMinutes] = useState(15);
   const [etaMinCompletedOrders, setEtaMinCompletedOrders] = useState(5);
   const [statusUndoSeconds, setStatusUndoSeconds] = useState(60);
+  const [staffPaymentCorrectionMinutes, setStaffPaymentCorrectionMinutes] = useState(10);
   const [loyaltyEnabled, setLoyaltyEnabled] = useState(true);
   const [loyaltyDiscountMilestone, setLoyaltyDiscountMilestone] = useState(5);
   const [loyaltyFreeLoadMilestone, setLoyaltyFreeLoadMilestone] = useState(10);
@@ -159,6 +160,7 @@ export default function Settings() {
         setEtaBufferMinutes(data.eta_buffer_minutes ?? 15);
         setEtaMinCompletedOrders(data.eta_min_completed_orders ?? 5);
         setStatusUndoSeconds(data.status_undo_seconds ?? 60);
+        setStaffPaymentCorrectionMinutes(data.staff_payment_correction_minutes ?? 10);
         setLoyaltyEnabled(data.loyalty_enabled !== false);
         setLoyaltyDiscountMilestone(data.loyalty_discount_milestone ?? 5);
         setLoyaltyFreeLoadMilestone(data.loyalty_free_load_milestone ?? 10);
@@ -185,6 +187,7 @@ export default function Settings() {
             setEtaBufferMinutes(data.eta_buffer_minutes ?? 15);
             setEtaMinCompletedOrders(data.eta_min_completed_orders ?? 5);
             setStatusUndoSeconds(data.status_undo_seconds ?? 60);
+            setStaffPaymentCorrectionMinutes(data.staff_payment_correction_minutes ?? 10);
             setLoyaltyEnabled(data.loyalty_enabled !== false);
             setLoyaltyDiscountMilestone(data.loyalty_discount_milestone ?? 5);
             setLoyaltyFreeLoadMilestone(data.loyalty_free_load_milestone ?? 10);
@@ -243,7 +246,7 @@ export default function Settings() {
       return;
     }
     if (group === "timing") {
-      const problem = orderTimingProblem({ defaultProcessingMinutes, etaBufferMinutes, etaMinCompletedOrders, statusUndoSeconds });
+      const problem = orderTimingProblem({ defaultProcessingMinutes, etaBufferMinutes, etaMinCompletedOrders, statusUndoSeconds, staffPaymentCorrectionMinutes });
       if (problem) {
         toast.error(problem);
         return;
@@ -255,6 +258,7 @@ export default function Settings() {
           eta_buffer_minutes: Number(etaBufferMinutes),
           eta_min_completed_orders: Number(etaMinCompletedOrders),
           status_undo_seconds: Number(statusUndoSeconds),
+          staff_payment_correction_minutes: Number(staffPaymentCorrectionMinutes),
         }
       : {
           loyalty_enabled: loyaltyEnabled,
@@ -441,6 +445,18 @@ export default function Settings() {
               <div className="settings-unit-input">
                 <input autoComplete="off" id="setting-undo-window" className="form-control" type="number" min="1" step="1" value={statusUndoSeconds} onChange={(e) => setStatusUndoSeconds(e.target.value)} />
                 <span>sec</span>
+              </div>
+            </div>
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <label htmlFor="setting-payment-correction-window">Staff payment correction window</label>
+              <p>How long staff have to correct a payment they recorded. After this, only an administrator can correct it.</p>
+            </div>
+            <div className="settings-row-control">
+              <div className="settings-unit-input">
+                <input autoComplete="off" id="setting-payment-correction-window" className="form-control" type="number" min="1" step="1" value={staffPaymentCorrectionMinutes} onChange={(e) => setStaffPaymentCorrectionMinutes(e.target.value)} />
+                <span>min</span>
               </div>
             </div>
           </div>

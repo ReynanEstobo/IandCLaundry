@@ -160,12 +160,13 @@ test('a failed order email is reported instead of silently ignored', async () =>
 
 // 5. Order timing values are checked -------------------------------------------
 test('order timing refuses blank, zero and negative values on the screen and the server', async t => {
-  const valid = { defaultProcessingMinutes: '100', etaBufferMinutes: '0', etaMinCompletedOrders: '5', statusUndoSeconds: '60' }
+  const valid = { defaultProcessingMinutes: '100', etaBufferMinutes: '0', etaMinCompletedOrders: '5', statusUndoSeconds: '60', staffPaymentCorrectionMinutes: '10' }
   assert.equal(orderTimingProblem(valid), null)
   assert.match(orderTimingProblem({ ...valid, defaultProcessingMinutes: '' }), /Default processing time must be a whole number/)
   assert.match(orderTimingProblem({ ...valid, defaultProcessingMinutes: '0' }), /from 1/)
   assert.match(orderTimingProblem({ ...valid, etaBufferMinutes: '-5' }), /ETA safety buffer/)
   assert.match(orderTimingProblem({ ...valid, statusUndoSeconds: '1.5' }), /Staff undo window/)
+  assert.match(orderTimingProblem({ ...valid, staffPaymentCorrectionMinutes: '0' }), /Staff payment correction window/)
 
   const calls = fakeDatabase(t, { settings: [{ id: 's1' }] })
   const update = payload => execute('settings', { operation: 'update', payload, filters: [{ type: 'eq', column: 'id', value: 's1' }] }, admin)

@@ -365,8 +365,10 @@ const reasonText = value => String(value || '').trim()
 // Administrator only. Voids one payment entry recorded with the wrong amount
 // and, when the correct amount is more than zero, records that amount on the
 // same payment date. The wrong entry is kept, and the reason is audited.
+// Administrators can correct any payment. Staff can correct only a payment
+// they recorded at their branch, within the Staff payment correction window;
+// the database enforces both.
 export async function correctOrderPayment(body, identity) {
-  if (identity.role !== 'admin') throw Object.assign(new Error('Only an administrator can correct a payment.'), { status: 403 })
   const paymentId = String(body?.paymentId || '').trim()
   const correctAmount = Number(body?.correctAmount)
   const reason = reasonText(body?.reason)

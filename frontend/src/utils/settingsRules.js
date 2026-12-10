@@ -5,6 +5,7 @@ const TIMING_RULES = [
   ['etaBufferMinutes', 'ETA safety buffer', 0, 1440],
   ['etaMinCompletedOrders', 'Minimum completed orders', 1, 1000],
   ['statusUndoSeconds', 'Staff undo window', 1, 3600],
+  ['staffPaymentCorrectionMinutes', 'Staff payment correction window', 1, 1440],
 ]
 
 export function orderTimingProblem(values) {

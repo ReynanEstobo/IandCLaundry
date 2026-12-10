@@ -967,21 +967,33 @@ export default function Orders() {
     setShowAdditionalPaymentModal(true);
   }
 
+  function staffPaymentWindowMinutes() {
+    const minutes = Number(settings?.staff_payment_correction_minutes);
+    return Number.isInteger(minutes) && minutes >= 1 ? minutes : 10;
+  }
+
   async function openPaymentCorrection(order) {
     setPaymentCorrection({ order, entries: null, paymentId: "", correctAmount: "", reason: "" });
     const { data, error } = await supabase
       .from("payments")
-      .select("id, amount, paid_at, source")
+      .select("id, amount, paid_at, created_at, source, received_by_staff_id, corrects_payment_id")
       .eq("order_id", order.id)
       .order("paid_at", { ascending: true });
     if (error) {
       setPaymentCorrection(null);
       return toast.error(error.message || "Unable to load the order's payments.");
     }
-    const entries = data || [];
+    // Staff may correct only a payment they recorded, within the Staff payment
+    // correction window from Settings. The database checks this again.
+    const windowMinutes = staffPaymentWindowMinutes();
+    const entries = isAdmin ? (data || []) : (data || []).filter((entry) => !entry.corrects_payment_id
+      && entry.received_by_staff_id === staffId
+      && Date.now() - new Date(entry.created_at).getTime() <= windowMinutes * 60_000);
     if (!entries.length) {
       setPaymentCorrection(null);
-      return toast.error("This order has no recorded payments to correct.");
+      return toast.error(isAdmin
+        ? "This order has no recorded payments to correct."
+        : `You can correct only a payment you recorded in the last ${windowMinutes} minute${windowMinutes === 1 ? "" : "s"}. Ask an administrator to correct this payment.`);
     }
     setPaymentCorrection((current) => current && ({ ...current, entries, paymentId: entries.length === 1 ? entries[0].id : "" }));
   }
@@ -1667,12 +1679,12 @@ export default function Orders() {
                               ...(!isFinal
                                 ? [{ key: "cancel", label: "Cancel order", icon: X, tone: "danger", onSelect: () => openCancellation(order) }]
                                 : []),
-                              ...(isAdmin && order.status !== "cancelled" && Number(order.amount_paid) > 0
+                              ...(order.status !== "cancelled" && Number(order.amount_paid) > 0
                                 ? [{ key: "correct-payment", label: "Correct payment", icon: PenLine, onSelect: () => openPaymentCorrection(order) }]
                                 : []),
                             ]}
                           />
-                          {isFinal && !(isAdmin && order.status !== "cancelled" && Number(order.amount_paid) > 0) && <span className="orders-cell-sub">No actions</span>}
+                          {isFinal && !(order.status !== "cancelled" && Number(order.amount_paid) > 0) && <span className="orders-cell-sub">No actions</span>}
                         </div>
                       </td>
                     </tr>
@@ -2385,6 +2397,11 @@ export default function Orders() {
                       value={paymentCorrection.reason} placeholder="For example: cash counted at closing was ₱20 short of the recorded amount"
                       onChange={(event) => setPaymentCorrection((current) => ({ ...current, reason: event.target.value }))} />
                   </div>
+                  {!isAdmin && (
+                    <p className="form-hint" style={{ margin: "0 0 12px" }}>
+                      You can correct a payment you recorded within {staffPaymentWindowMinutes()} minute{staffPaymentWindowMinutes() === 1 ? "" : "s"} of recording it. After that, ask an administrator.
+                    </p>
+                  )}
                   <InfoNote compact title="The original payment is kept">
                     The recorded payment stays on record as corrected, and the correct amount is saved on the same payment date. The order's amount paid, the dashboards and analytics use the correct amount, and the correction and reason are recorded in the Audit Log.
                   </InfoNote>
