@@ -13,6 +13,7 @@ import {
   Loader2,
   LoaderCircle,
   Mail,
+  PenLine,
   Minus,
   PackageCheck,
   Plus,
@@ -28,7 +29,7 @@ import toast from "react-hot-toast";
 import { supabase } from "../lib/supabase";
 import { useRealtime } from "../lib/useRealtime";
 import { sendEmail } from "../services/api/notificationApi";
-import { cancelBranchOrder, collectBranchOrderPayment, createBranchOrder, getOrdersPage, lookupCustomerByPhone, settleAndReleaseBranchOrder, transitionAllOrderServiceItems, transitionBranchOrder, updateOrderItemSupplies } from "../services/api/operationsApi";
+import { cancelBranchOrder, collectBranchOrderPayment, correctOrderPayment, createBranchOrder, getOrdersPage, lookupCustomerByPhone, settleAndReleaseBranchOrder, transitionAllOrderServiceItems, transitionBranchOrder, updateOrderItemSupplies } from "../services/api/operationsApi";
 import { useAuth } from "../context/AuthContext";
 import { useShowPageLoader, InlineSkeleton, PageError, PageLoader, TableSkeleton } from "../components/AsyncState";
 import LoadingButton from "../components/LoadingButton";
@@ -253,6 +254,9 @@ export default function Orders() {
   const [showAdditionalPaymentModal, setShowAdditionalPaymentModal] = useState(false);
   const [additionalPayment, setAdditionalPayment] = useState({ amount: "", paymentMethod: "cash" });
   const [recordingPayment, setRecordingPayment] = useState(false);
+  // Administrator payment correction: the order, its payment entries, and the form.
+  const [paymentCorrection, setPaymentCorrection] = useState(null);
+  const [savingCorrection, setSavingCorrection] = useState(false);
   const [cancellingOrder, setCancellingOrder] = useState(null);
   const [cancellationReason, setCancellationReason] = useState("");
   const [isCancelling, setIsCancelling] = useState(false);
@@ -963,6 +967,49 @@ export default function Orders() {
     setShowAdditionalPaymentModal(true);
   }
 
+  async function openPaymentCorrection(order) {
+    setPaymentCorrection({ order, entries: null, paymentId: "", correctAmount: "", reason: "" });
+    const { data, error } = await supabase
+      .from("payments")
+      .select("id, amount, paid_at, source")
+      .eq("order_id", order.id)
+      .order("paid_at", { ascending: true });
+    if (error) {
+      setPaymentCorrection(null);
+      return toast.error(error.message || "Unable to load the order's payments.");
+    }
+    const entries = data || [];
+    if (!entries.length) {
+      setPaymentCorrection(null);
+      return toast.error("This order has no recorded payments to correct.");
+    }
+    setPaymentCorrection((current) => current && ({ ...current, entries, paymentId: entries.length === 1 ? entries[0].id : "" }));
+  }
+
+  async function savePaymentCorrection() {
+    if (!paymentCorrection || savingCorrection) return;
+    const { order, entries, paymentId, correctAmount, reason } = paymentCorrection;
+    const entry = (entries || []).find((item) => item.id === paymentId);
+    const amount = Number(correctAmount);
+    if (!entry) return toast.error("Choose the payment to correct.");
+    if (correctAmount === "" || !Number.isFinite(amount) || amount < 0) return toast.error("Enter the correct amount (0 or more).");
+    if (Math.abs(amount - Number(entry.amount)) < 0.005) return toast.error("The correct amount is the same as the recorded amount.");
+    const newPaid = Number(order.amount_paid || 0) - Number(entry.amount) + amount;
+    if (newPaid > Number(order.total_price || 0) + 0.005) return toast.error(`The corrected payments would be more than the order total of ${peso(order.total_price)}.`);
+    if (!reason.trim()) return toast.error("Enter the reason for the correction.");
+    setSavingCorrection(true);
+    try {
+      await correctOrderPayment(entry.id, amount, reason.trim());
+      toast.success(`Payment corrected. Amount paid is now ${peso(newPaid)}.`);
+      setPaymentCorrection(null);
+      await loadData(true);
+    } catch (error) {
+      toast.error(error.message || "Unable to correct the payment.");
+    } finally {
+      setSavingCorrection(false);
+    }
+  }
+
   async function recordAdditionalPayment() {
     if (!selectedOrder) return;
     const amount = Number(additionalPayment.amount);
@@ -1284,6 +1331,7 @@ export default function Orders() {
   useEscapeToClose(showModal, () => setShowModal(false));
   useEscapeToClose(Boolean(supplyEdit), () => !savingSupplyEdit && setSupplyEdit(null));
   useEscapeToClose(Boolean(correctionOrder), () => !updatingOrderId && setCorrectionOrder(null));
+  useEscapeToClose(Boolean(paymentCorrection), () => !savingCorrection && setPaymentCorrection(null));
   useEscapeToClose(showAdditionalPaymentModal, () => !recordingPayment && setShowAdditionalPaymentModal(false));
   useEscapeToClose(showPaymentModal, () => updatingOrderId !== selectedOrder?.id && setShowPaymentModal(false));
   useEscapeToClose(Boolean(cancellingOrder), () => !isCancelling && setCancellingOrder(null));
@@ -1619,9 +1667,12 @@ export default function Orders() {
                               ...(!isFinal
                                 ? [{ key: "cancel", label: "Cancel order", icon: X, tone: "danger", onSelect: () => openCancellation(order) }]
                                 : []),
+                              ...(isAdmin && order.status !== "cancelled" && Number(order.amount_paid) > 0
+                                ? [{ key: "correct-payment", label: "Correct payment", icon: PenLine, onSelect: () => openPaymentCorrection(order) }]
+                                : []),
                             ]}
                           />
-                          {isFinal && <span className="orders-cell-sub">No actions</span>}
+                          {isFinal && !(isAdmin && order.status !== "cancelled" && Number(order.amount_paid) > 0) && <span className="orders-cell-sub">No actions</span>}
                         </div>
                       </td>
                     </tr>
@@ -2288,6 +2339,61 @@ export default function Orders() {
             <div className="order-modal-footer">
               <button className="btn btn-secondary" disabled={recordingPayment} onClick={() => setShowAdditionalPaymentModal(false)}>Cancel</button>
               <LoadingButton className="btn btn-primary" loading={recordingPayment} loadingLabel="Recording…" onClick={recordAdditionalPayment}>Record Payment</LoadingButton>
+            </div>
+          </div>
+        </div>
+      )}
+      {paymentCorrection && (
+        <div className="modal-overlay" onClick={() => !savingCorrection && setPaymentCorrection(null)}>
+          <div className="order-modal" role="dialog" aria-modal="true" aria-labelledby="payment-correction-title" onClick={(event) => event.stopPropagation()}>
+            <div className="order-modal-header">
+              <div>
+                <h3 id="payment-correction-title">Correct Payment</h3>
+                <p style={{ margin: "4px 0 0", color: "var(--text-muted)", fontSize: 13 }}>
+                  Order #{paymentCorrection.order.order_number} · Total {peso(paymentCorrection.order.total_price)} · Paid {peso(paymentCorrection.order.amount_paid)}
+                </p>
+              </div>
+              <button className="btn-icon" disabled={savingCorrection} onClick={() => setPaymentCorrection(null)} aria-label="Close payment correction">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="order-modal-body">
+              {!paymentCorrection.entries ? <InlineSkeleton /> : (
+                <>
+                  <div className="form-group">
+                    <label htmlFor="payment-correction-entry">Payment to correct *</label>
+                    <select id="payment-correction-entry" className="form-control" value={paymentCorrection.paymentId} disabled={savingCorrection}
+                      onChange={(event) => setPaymentCorrection((current) => ({ ...current, paymentId: event.target.value }))}>
+                      <option value="">Choose a payment</option>
+                      {paymentCorrection.entries.map((entry) => (
+                        <option key={entry.id} value={entry.id}>
+                          {peso(entry.amount)} · {entry.paid_at ? format(new Date(entry.paid_at), "MMM d, yyyy h:mm a") : "No date"}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="payment-correction-amount">Correct amount (₱) *</label>
+                    <input id="payment-correction-amount" autoComplete="off" className="form-control" type="number" min="0" step="0.01" inputMode="decimal"
+                      value={paymentCorrection.correctAmount} disabled={savingCorrection} placeholder="0.00"
+                      onChange={(event) => setPaymentCorrection((current) => ({ ...current, correctAmount: event.target.value }))} />
+                    <span className="form-hint">Enter 0 if this payment was recorded by mistake.</span>
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="payment-correction-reason">Reason *</label>
+                    <textarea id="payment-correction-reason" className="form-control" rows={3} maxLength={500} disabled={savingCorrection}
+                      value={paymentCorrection.reason} placeholder="For example: cash counted at closing was ₱20 short of the recorded amount"
+                      onChange={(event) => setPaymentCorrection((current) => ({ ...current, reason: event.target.value }))} />
+                  </div>
+                  <InfoNote compact title="The original payment is kept">
+                    The recorded payment stays on record as corrected, and the correct amount is saved on the same payment date. The order's amount paid, the dashboards and analytics use the correct amount, and the correction and reason are recorded in the Audit Log.
+                  </InfoNote>
+                </>
+              )}
+            </div>
+            <div className="order-modal-footer">
+              <button className="btn btn-secondary" disabled={savingCorrection} onClick={() => setPaymentCorrection(null)}>Cancel</button>
+              <LoadingButton className="btn btn-primary" loading={savingCorrection} loadingLabel="Saving…" disabled={!paymentCorrection.entries} onClick={savePaymentCorrection}>Save Correction</LoadingButton>
             </div>
           </div>
         </div>

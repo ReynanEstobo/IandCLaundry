@@ -80,3 +80,13 @@ export async function revokeLoyaltyReward(rewardId, reason) {
 export async function updateOrderItemSupplies(orderItemId, supplies) {
   return apiFetch('/api/orders/items/supplies', { method: 'POST', body: JSON.stringify({ orderItemId, supplies }) })
 }
+
+// Administrator only: corrects one payment entry, with a required reason.
+export async function correctOrderPayment(paymentId, correctAmount, reason) {
+  return apiFetch('/api/orders/correct-payment', { method: 'POST', body: JSON.stringify({ paymentId, correctAmount, reason }) })
+}
+
+// Administrator only: sets an item's current stock after a recount, with a required reason.
+export async function correctInventoryStock(itemId, newStock, reason) {
+  return apiFetch('/api/inventory/correct-stock', { method: 'POST', body: JSON.stringify({ itemId, newStock, reason }) })
+}

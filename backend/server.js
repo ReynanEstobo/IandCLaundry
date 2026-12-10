@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { URL } from 'node:url'
 import { authenticate, requireAdmin } from './middleware/authenticate.js'
 import { handleData } from './controllers/dataController.js'
-import { cancelOrder, collectOrderPayment, createInventoryItem, createOrder, restockInventory, settleAndReleaseOrder, transitionAllOrderItems, transitionOrder, transitionOrderItem, updateOrderItemSupplies } from './controllers/operationController.js'
+import { cancelOrder, collectOrderPayment, correctInventoryStock, correctOrderPayment, createInventoryItem, createOrder, restockInventory, settleAndReleaseOrder, transitionAllOrderItems, transitionOrder, transitionOrderItem, updateOrderItemSupplies } from './controllers/operationController.js'
 import { listVisibleCustomers, lookupCustomer } from './controllers/customerController.js'
 import { listAuditLog, restoreRecord } from './controllers/auditController.js'
 import { signUp, getMe, requestForgotPasswordOtp, requestPasswordOtp, resetForgottenPassword, updatePassword, verifyForgotPasswordOtp, verifyPasswordChangeOtp } from './controllers/authController.js'
@@ -179,6 +179,8 @@ const server = http.createServer(async (request, response) => {
     if (request.method === 'POST' && path === 'orders/items/transition') return write(response, 200, await transitionOrderItem(await readBody(request), await signedIn()))
     if (request.method === 'POST' && path === 'orders/items/transition-all') return write(response, 200, await transitionAllOrderItems(await readBody(request), await signedIn()))
     if (request.method === 'POST' && path === 'orders/collect-payment') return write(response, 200, await collectOrderPayment(await readBody(request), await signedIn()))
+    if (request.method === 'POST' && path === 'orders/correct-payment') return write(response, 200, await correctOrderPayment(await readBody(request), await signedIn()))
+    if (request.method === 'POST' && path === 'inventory/correct-stock') return write(response, 200, await correctInventoryStock(await readBody(request), await signedIn()))
     if (request.method === 'POST' && path === 'orders/settle-and-release') return write(response, 200, await settleAndReleaseOrder(await readBody(request), await signedIn()))
     if (request.method === 'POST' && path === 'orders/cancel') return write(response, 200, await cancelOrder(await readBody(request), await signedIn()))
     if (request.method === 'POST' && path === 'orders/items/supplies') return write(response, 200, await updateOrderItemSupplies(await readBody(request), await signedIn()))

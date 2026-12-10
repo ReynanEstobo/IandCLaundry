@@ -297,18 +297,22 @@ test('staff cannot overwrite current inventory stock outside audited workflows',
   assert.equal(calls.length, 0)
 })
 
-test('administrators can correct an inventory item\'s stock, branch, and unit', async t => {
+test('administrators can correct an inventory item\'s branch and unit; stock needs the reasoned stock correction', async t => {
   const calls = mockDatabase(t, [{ id: 'branch-b', name: 'Other' }])
+  await assert.rejects(execute('inventory_items', {
+    operation: 'update', payload: { current_stock: 180 },
+    filters: [{ type: 'eq', column: 'id', value: 'inventory-1' }],
+  }, admin), error => error.status === 403 && /stock correction, with a reason/.test(error.message))
   const result = await execute('inventory_items', {
     operation: 'update',
-    payload: { name: 'Ariel', current_stock: 180, branch: 'Other', unit: 'kg', minimum_stock: 20 },
+    payload: { name: 'Ariel', branch: 'Other', unit: 'kg', minimum_stock: 20 },
     filters: [{ type: 'eq', column: 'id', value: 'inventory-1' }],
   }, admin)
   assert.equal(result.error, null)
   const update = calls.find(call => call.rpc === 'update_inventory_item_with_actor')
   assert.deepEqual(update.args, {
     p_item_id: 'inventory-1',
-    p_updates: { name: 'Ariel', current_stock: 180, branch: 'Other', branch_id: 'branch-b', unit: 'kg', minimum_stock: 20 },
+    p_updates: { name: 'Ariel', branch: 'Other', branch_id: 'branch-b', unit: 'kg', minimum_stock: 20 },
     p_staff_id: 'admin-a',
   })
 })

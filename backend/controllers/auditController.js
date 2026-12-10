@@ -113,8 +113,19 @@ function describe(log) {
   if (log.action === 'payment_collected') {
     return withOrderBranch(log, `${record} payment changed from ₱${Number(before.amount_paid || 0).toLocaleString()} to ₱${Number(after.amount_paid || 0).toLocaleString()}.`)
   }
+  if (log.action === 'payment_corrected') {
+    const reason = log.reason ? `. Reason: ${String(log.reason).replace(/\.$/, '')}.` : '.'
+    const branch = log.branch?.name ? ` at ${log.branch.name}` : ''
+    return `A payment on ${before.order_number ? `order ${before.order_number}` : 'an order'}${branch} was corrected from ${peso(before.payment_amount)} to ${peso(after.payment_amount)}; amount paid is now ${peso(after.amount_paid)}${reason}`
+  }
   if (log.action === 'inventory_restock') return 'An inventory restock was recorded.'
-  if (log.action === 'inventory_adjustment') return 'An inventory adjustment was recorded.'
+  if (log.action === 'inventory_adjustment') {
+    if (after.stock_before !== undefined && after.stock_before !== null) {
+      const reason = after.reason ? `. Reason: ${String(after.reason).replace(/\.$/, '')}.` : '.'
+      return `Stock was corrected from ${amount(after.stock_before)} to ${amount(after.stock_after)}${reason}`
+    }
+    return 'An inventory adjustment was recorded.'
+  }
   if (log.table_name === 'inventory_items' && fields.length && fields.every(field => field === 'current_stock')) {
     const unit = after.unit || before.unit || ''
     return `${record} stock changed from ${amount(before.current_stock)} to ${amount(after.current_stock)}${unit ? ` ${unit}` : ''}.`

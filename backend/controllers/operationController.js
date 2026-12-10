@@ -359,3 +359,45 @@ export async function collectOrderPayment(body, identity) {
   if (error) throw Object.assign(new Error(error.message), { status: 400, details: error })
   return { data }
 }
+
+const reasonText = value => String(value || '').trim()
+
+// Administrator only. Voids one payment entry recorded with the wrong amount
+// and, when the correct amount is more than zero, records that amount on the
+// same payment date. The wrong entry is kept, and the reason is audited.
+export async function correctOrderPayment(body, identity) {
+  if (identity.role !== 'admin') throw Object.assign(new Error('Only an administrator can correct a payment.'), { status: 403 })
+  const paymentId = String(body?.paymentId || '').trim()
+  const correctAmount = Number(body?.correctAmount)
+  const reason = reasonText(body?.reason)
+  if (!paymentId) throw Object.assign(new Error('Choose the payment to correct.'), { status: 400 })
+  if (!Number.isFinite(correctAmount) || correctAmount < 0) throw Object.assign(new Error('Enter the correct amount (0 or more).'), { status: 400 })
+  if (!reason) throw Object.assign(new Error('Enter the reason for the correction.'), { status: 400 })
+  if (reason.length > 500) throw Object.assign(new Error('Keep the reason under 500 characters.'), { status: 400 })
+  const { data, error } = await database.rpc('correct_order_payment', {
+    p_payment_id: paymentId, p_staff_id: identity.staffId, p_correct_amount: correctAmount, p_reason: reason,
+  })
+  if (error) throw Object.assign(new Error(error.message), { status: 400, details: error })
+  return { data }
+}
+
+// Administrator only. Sets an item's current stock after a recount; the stock
+// before and after and the reason are saved as a stock correction.
+export async function correctInventoryStock(body, identity) {
+  if (identity.role !== 'admin') throw Object.assign(new Error('Only an administrator can change the current stock.'), { status: 403 })
+  const itemId = String(body?.itemId || '').trim()
+  const newStock = Number(body?.newStock)
+  const reason = reasonText(body?.reason)
+  if (!itemId) throw Object.assign(new Error('An inventory item is required.'), { status: 400 })
+  if (!Number.isFinite(newStock) || newStock < 0) throw Object.assign(new Error('Enter a stock of 0 or more.'), { status: 400 })
+  if (!reason) throw Object.assign(new Error('Enter the reason for the stock change.'), { status: 400 })
+  if (reason.length > 500) throw Object.assign(new Error('Keep the reason under 500 characters.'), { status: 400 })
+  const { data: item, error: itemError } = await database.from('inventory_items').select('id, unit').eq('id', itemId).maybeSingle()
+  if (itemError || !item) throw Object.assign(new Error('Inventory item not found.'), { status: 404 })
+  assertWholeForUnit(item.unit, newStock, 'Current stock')
+  const { data, error } = await database.rpc('correct_inventory_stock', {
+    p_item_id: itemId, p_staff_id: identity.staffId, p_new_stock: newStock, p_reason: reason,
+  })
+  if (error) throw Object.assign(new Error(error.message), { status: 400, details: error })
+  return { data }
+}

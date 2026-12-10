@@ -16,7 +16,7 @@ import { supabase } from "../lib/supabase";
 import { useRealtime } from "../lib/useRealtime";
 import { predictInventoryDaysLeft } from "../utils/inventoryForecast";
 import { loadInventoryForecastHistory } from "../services/inventoryForecastHistory";
-import { createBranchInventoryItem, getInventoryPage, restockBranchInventory } from "../services/api/operationsApi";
+import { correctInventoryStock, createBranchInventoryItem, getInventoryPage, restockBranchInventory } from "../services/api/operationsApi";
 import { useShowPageLoader, InlineSkeleton, PageError, PageLoader } from "../components/AsyncState";
 import RowActionsMenu from "../components/RowActionsMenu";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -53,6 +53,7 @@ export default function Inventory() {
   const [savingItem, setSavingItem] = useState(false);
   const [restocking, setRestocking] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [stockReason, setStockReason] = useState("");
   const [editBaseline, setEditBaseline] = useState(null);
   const [search, setSearch] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -142,6 +143,7 @@ export default function Inventory() {
 
   function openNew() {
     setEditing(null);
+    setStockReason("");
     setInitialCost("");
     setForm({
       name: "",
@@ -164,6 +166,7 @@ export default function Inventory() {
       cost_per_unit: item.cost_per_unit,
     };
     setEditing(item);
+    setStockReason("");
     setEditBaseline(values);
     setInitialCost("");
     setForm(values);
@@ -176,6 +179,7 @@ export default function Inventory() {
     const unitProblem = wholeNumberProblem(form.unit, form.current_stock, "Current stock")
       || wholeNumberProblem(form.unit, form.minimum_stock, "Minimum stock level");
     if (unitProblem) return toast.error(unitProblem);
+    if (stockChanged && !stockReason.trim()) return toast.error("Enter the reason for the stock change.");
     setSavingItem(true);
     let error = null;
     try {
@@ -190,11 +194,13 @@ export default function Inventory() {
         // opened would undo any order deduction made in the meantime.
         if (branchChanged) payload.branch = form.branch;
         if (unitChanged) payload.unit = form.unit;
-        if (stockChanged) payload.current_stock = editedStock;
         ({ error } = await supabase
           .from("inventory_items")
           .update(payload)
           .eq("id", editing.id));
+        // The stock goes through the stock correction, which requires a
+        // reason and records the stock before and after.
+        if (!error && stockChanged) await correctInventoryStock(editing.id, editedStock, stockReason.trim());
       } else {
         await createBranchInventoryItem({
           name: form.name.trim(),
@@ -638,8 +644,16 @@ export default function Inventory() {
                     {editing && !isAdmin && <span className="form-hint is-readonly-hint">Read-only · Use Restock to increase stock. Order usage and cancellations update it automatically.</span>}
                     {stockChanged ? (
                       <InfoNote compact tone="warning" title="Stock correction">
-                        Stock changes from {editBaseline.current_stock} to {editedStock} {form.unit}, and the change is recorded in the Audit Log. For deliveries, use Restock so the cost is recorded.
+                        Stock changes from {editBaseline.current_stock} to {editedStock} {form.unit}. The stock before and after and your reason are recorded in the Audit Log. For deliveries, use Restock so the cost is recorded.
                       </InfoNote>
+                    ) : null}
+                    {stockChanged ? (
+                      <div className="form-group" style={{ marginTop: 8 }}>
+                        <label htmlFor="inventory-stock-reason">Reason for the stock change *</label>
+                        <textarea id="inventory-stock-reason" className="form-control" rows={2} maxLength={500} required
+                          value={stockReason} placeholder="For example: recount on Dec 10 found 2 fewer sachets"
+                          onChange={(e) => setStockReason(e.target.value)} />
+                      </div>
                     ) : editing && isAdmin && <span className="form-hint inventory-edit-hint">For corrections such as a recount. Use Restock for deliveries.</span>}
                   </div>
                   <div className="form-group">

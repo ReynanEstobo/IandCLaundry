@@ -496,14 +496,18 @@ export async function execute(table, request, identity) {
       throw Object.assign(new Error('Only administrators can change a customer phone number or email address.'), { status: 403 })
     }
   }
-  // Administrators may correct an item's stock, branch, and unit directly; the
+  // Current stock changes only through restocks, orders, and the stock
+  // correction workflow, which requires an administrator and a reason.
+  if (table === 'inventory_items' && request.operation === 'update' && Object.hasOwn(request.payload || {}, 'current_stock')) {
+    throw Object.assign(new Error(identity.role === 'admin'
+      ? 'Use the stock correction, with a reason, to change the current stock.'
+      : 'Current stock cannot be edited directly. Use the Restock workflow or an audited inventory operation.'), { status: 403 })
+  }
+  // Administrators may correct an item's branch and unit directly; the
   // database audits every change and turns off service links when an item
   // moves branch. Staff keep the restock and order workflows only.
   if (table === 'inventory_items' && request.operation === 'update' && identity.role !== 'admin') {
     const updates = request.payload || {}
-    if (Object.hasOwn(updates, 'current_stock')) {
-      throw Object.assign(new Error('Current stock cannot be edited directly. Use the Restock workflow or an audited inventory operation.'), { status: 403 })
-    }
     if (['branch', 'branch_id', 'unit'].some(field => Object.hasOwn(updates, field))) {
       throw Object.assign(new Error('An inventory item\'s branch and unit are locked after creation so its usage history remains consistent.'), { status: 403 })
     }
@@ -590,6 +594,7 @@ export async function execute(table, request, identity) {
     const result = await selectEveryRow(({ from, to, count: countMode, head: countOnly, stableOrder }) => {
       let page = database.from(table).select(selection, countMode ? { count: countMode, head: countOnly } : undefined)
       if (SOFT_DELETABLE_TABLES.has(table)) page = page.is('deleted_at', null)
+      if (table === 'payments') page = page.is('voided_at', null)
       page = applyFilters(page, filters)
       if (countOnly) return page
       if (!sortOrderListInMemory) orders.forEach(({ column, options }) => { page = page.order(column, options) })
@@ -610,6 +615,9 @@ export async function execute(table, request, identity) {
     // `head` returns only the count, without downloading any rows.
     query = query.select(selection, count || head ? { count, head } : undefined)
     if (SOFT_DELETABLE_TABLES.has(table)) query = query.is('deleted_at', null)
+    // Payments replaced by an administrator's correction stay on record but
+    // no longer count anywhere the app reads payments.
+    if (table === 'payments') query = query.is('voided_at', null)
   }
   if (operation === 'insert') query = query.insert(payload)
   if (operation === 'update') query = query.update(payload)

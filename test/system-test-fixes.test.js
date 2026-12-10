@@ -5,7 +5,7 @@ import test from 'node:test'
 import { database } from '../backend/config/supabase.js'
 import { execute } from '../backend/models/databaseModel.js'
 import { resetStaffCredentials, updateProvisionedStaff } from '../backend/controllers/staffProvisionController.js'
-import { createInventoryItem, restockInventory } from '../backend/controllers/operationController.js'
+import { correctInventoryStock, createInventoryItem, restockInventory } from '../backend/controllers/operationController.js'
 import { listEmailDeliveryAudit, retryEmailDelivery } from '../backend/controllers/notificationController.js'
 import { describeAuditEvent, listAuditLog, restoreRecord } from '../backend/controllers/auditController.js'
 import { COUNTABLE_UNITS as SERVER_COUNTABLE_UNITS } from '../backend/utils/recordRules.js'
@@ -241,7 +241,7 @@ test('pieces, packs, bottles and sachets take whole numbers; weights and volumes
   await assert.rejects(restockInventory({ itemId: 'item-1', quantity: 2.5 }, admin), error => error.status === 400 && /whole number/.test(error.message))
   await restockInventory({ itemId: 'item-1', quantity: 3 }, admin)
   await assert.rejects(
-    execute('inventory_items', { operation: 'update', payload: { current_stock: 15.5 }, filters: [{ type: 'eq', column: 'id', value: 'item-1' }] }, admin),
+    correctInventoryStock({ itemId: 'item-1', newStock: 15.5, reason: 'Recount' }, admin),
     /Current stock must be a whole number/,
   )
 })
