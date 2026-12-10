@@ -10,7 +10,7 @@ import useActiveBranches from "../hooks/useActiveBranches";
 // the history it learns from, so they are never treated as zero-order days,
 // and gives no estimate for a closed future date.
 export default function ClosedDaysSettings({ settingsId, initialClosures = [] }) {
-  const { branchNames } = useActiveBranches();
+  const branchNames = useActiveBranches() || [];
   const [closures, setClosures] = useState(Array.isArray(initialClosures) ? initialClosures : []);
   const [date, setDate] = useState("");
   const [branch, setBranch] = useState("all");
