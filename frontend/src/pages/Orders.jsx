@@ -34,6 +34,7 @@ import { useAuth } from "../context/AuthContext";
 import { useShowPageLoader, InlineSkeleton, PageError, PageLoader, TableSkeleton } from "../components/AsyncState";
 import LoadingButton from "../components/LoadingButton";
 import InfoNote from "../components/InfoNote";
+import { InfoToggle, StepHint } from "../components/StepHint";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Pagination from "../components/Pagination";
 import RowActionsMenu from "../components/RowActionsMenu";
@@ -196,6 +197,10 @@ async function sendReadyEmail(order, customerName, customerEmail, isAdmin = fals
         subject: `Your I&C Laundry order is ready - ${order.order_number}`,
         body: `Hello ${customerName || "Customer"},\n\nYour laundry is ready for pickup at I&C Laundry.\n\nTracking number: ${order.order_number}\n\nYou may collect it during our regular business hours. Please bring your tracking number so our staff can locate your order.\n\nThank you,\nI&C Laundry`,
     });
+    if (res.duplicate) {
+      toast(res.message);
+      return true;
+    }
     if (res.success) {
       toast.success(`Email notification sent to ${customerEmail}`);
       if (res.auditRecorded === false) toast.error("Email was sent, but its audit record could not be saved.");
@@ -233,6 +238,10 @@ async function sendOrderReceivedEmail(
         subject: `We received your I&C Laundry order - ${orderNumber}`,
         body: `Hello ${customerName || "Customer"},\n\nWe have received your laundry order. Here is a copy of the information recorded by our staff.\n\nOrder summary:\n- Tracking number: ${orderNumber}\n- Service: ${serviceName}\n- Weight: ${weightKg} kg\n- Total: ₱${totalPrice.toLocaleString()}\n${supplyChanges.length ? `\nSupplies you asked for:\n${supplyChanges.map((change) => `- ${change}`).join("\n")}\n` : ""}\nEstimated pickup time: ${completionText}\n\nYou can check the order status on our website using the tracking number above. We will send another message when the order is ready.\n\nThank you,\nI&C Laundry`,
     });
+    if (res.duplicate) {
+      toast(res.message);
+      return;
+    }
     if (res.success) {
       toast.success(`Order confirmation email sent to ${customerEmail}`);
       if (res.auditRecorded === false) toast.error("Email was sent, but its audit record could not be saved.");
@@ -1728,25 +1737,23 @@ export default function Orders() {
             <h3 id="manual-pickup-title">{manualPickupReminder.reminder ? "Tell the customer it is not ready yet" : "Manually notify the customer"}</h3>
             {manualPickupReminder.reminder === "correction_failed" ? (
               <p id="manual-pickup-description">
-                <strong>{manualPickupReminder.customers?.name || "This customer"}</strong> was emailed that order <strong>{manualPickupReminder.order_number}</strong> is ready, but the correction email could not be sent.
-                Please contact them to say the order is not ready yet, so they do not come to the shop for it.
+                The "not ready yet" email to <strong>{manualPickupReminder.customers?.name || "this customer"}</strong> failed. Call them: order <strong>{manualPickupReminder.order_number}</strong> is not ready yet.
               </p>
             ) : manualPickupReminder.reminder === "correction_manual" ? (
               <p id="manual-pickup-description">
-                No ready-for-pickup email reached <strong>{manualPickupReminder.customers?.name || "this customer"}</strong>.
-                If anyone already told them that order <strong>{manualPickupReminder.order_number}</strong> is ready (for example by phone), please contact them again to say it is not ready yet.
+                If <strong>{manualPickupReminder.customers?.name || "this customer"}</strong> was told by phone that order <strong>{manualPickupReminder.order_number}</strong> is ready, call them again: it is not ready yet.
               </p>
             ) : (
               <p id="manual-pickup-description">
                 <strong>{manualPickupReminder.customers?.name || "This customer"}</strong>{" "}
-                {manualPickupReminder.emailFailed ? "could not be emailed: the ready-for-pickup email failed to send." : "has no email address."}{" "}
-                Please contact them to let them know order <strong>{manualPickupReminder.order_number}</strong> is ready for pickup.
+                {manualPickupReminder.emailFailed ? "could not be emailed." : "has no email address."}{" "}
+                Call them: order <strong>{manualPickupReminder.order_number}</strong> is ready for pickup.
               </p>
             )}
             {manualPickupReminder.customers?.phone && <p>Phone: <strong>{manualPickupReminder.customers.phone}</strong></p>}
             <div className="order-correction-actions">
               <button type="button" className="btn btn-primary" autoFocus onClick={() => setManualPickupReminder(null)}>
-                Dismiss reminder
+                Done
               </button>
             </div>
           </section>
@@ -1759,16 +1766,16 @@ export default function Orders() {
             <div className="order-correction-icon"><RotateCcw size={22} /></div>
             <h3 id="correction-title">Correct order stage</h3>
             <p>
-              Move <strong>{correctionOrder.order_number}</strong> back from {STATUS_LABELS[correctionOrder.status]} to <strong>{STATUS_LABELS[correctionTarget]}</strong>.
-              This correction is recorded in the order history and may revise the customer ETA.
+              <strong>{correctionOrder.order_number}</strong>: {STATUS_LABELS[correctionOrder.status]} → <strong>{STATUS_LABELS[correctionTarget]}</strong>
             </p>
+            <StepHint steps={["Check the order", "Type the reason", "Confirm"]} />
             {correctionSecondsLeft !== null && (
               <p className="order-correction-countdown">
-                You can undo your step for <strong>{correctionSecondsLeft}</strong> more second{correctionSecondsLeft === 1 ? "" : "s"}.
+                Time left: <strong>{correctionSecondsLeft}</strong> second{correctionSecondsLeft === 1 ? "" : "s"}
               </p>
             )}
             <form onSubmit={confirmCorrection}>
-              <label htmlFor="correction-reason">Reason for correction</label>
+              <label htmlFor="correction-reason">Reason</label>
               <textarea autoComplete="off"
                 id="correction-reason"
                 className="form-control"
@@ -1779,6 +1786,7 @@ export default function Orders() {
                 required
                 autoFocus
               />
+              <InfoToggle label="What happens">The move is saved in the order history with your reason. The customer's estimated pickup time may change. If the customer was emailed that the order is ready, a "not ready yet" email is sent.</InfoToggle>
               <div className="order-correction-actions">
                 <button type="button" className="btn btn-secondary" disabled={Boolean(updatingOrderId)} onClick={() => setCorrectionOrder(null)}>Keep current stage</button>
                 <button type="submit" className="btn btn-primary" disabled={Boolean(updatingOrderId) || correctionSecondsLeft === 0}>
@@ -2211,7 +2219,7 @@ export default function Orders() {
                     </span>
                   </div>
                   {editing && <div style={{ margin: "0 0 12px" }}>
-                    <InfoNote compact title="Payment record">The original payment is kept for accountability. Record an additional payment instead of changing it.</InfoNote>
+                    <p className="form-hint" style={{ margin: "0 0 8px" }}>To add money, use Record additional payment. Saved payments are not changed here.</p>
                     {Number(editing.total_price || 0) > Number(editing.amount_paid || 0) && (
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
                         setShowModal(false);
@@ -2232,7 +2240,7 @@ export default function Orders() {
                       >
                         <option value="cash">Cash</option>
                       </select>
-                      <span className="form-hint is-readonly-hint">Read-only · Cash is the only accepted payment method.</span>
+                      <span className="form-hint is-readonly-hint">Cash only</span>
                     </div>
                     <div className="form-group">
                       <label htmlFor="order-amount-paid">Amount Paid Now (₱)</label>
@@ -2252,7 +2260,7 @@ export default function Orders() {
                           }))
                         }
                       />
-                      {!editing && <InfoNote compact title="Payment can follow">Leave this blank or enter 0 to create an unpaid order. The remaining balance must still be collected before the order can be released.</InfoNote>}
+                      {!editing && <span className="form-hint">Blank or 0 = unpaid. Collect the balance before release.</span>}
                       {editing && <span className="form-hint is-readonly-hint">Read-only · Existing payments are preserved in the audit ledger.</span>}
                       {(() => {
                         const rawTotal = calcPrice(form.items, form.addons);
@@ -2327,6 +2335,7 @@ export default function Orders() {
               </button>
             </div>
             <div className="order-modal-body">
+              <StepHint steps={["Check the balance", "Enter the cash received", "Record"]} />
               <div className="form-group">
                 <label>Remaining Balance</label>
                 <div className="form-control is-readonly" aria-readonly="true" style={{ display: "flex", alignItems: "center", fontWeight: 700 }}>
@@ -2339,14 +2348,14 @@ export default function Orders() {
                   <select id="additional-payment-method" className="form-control is-readonly" value={additionalPayment.paymentMethod} disabled>
                     <option value="cash">Cash</option>
                   </select>
-                  <span className="form-hint is-readonly-hint">Read-only · Cash is the only accepted payment method.</span>
+                  <span className="form-hint is-readonly-hint">Cash only</span>
                 </div>
                 <div className="form-group">
                   <label htmlFor="additional-payment-amount">Amount to Add (₱)</label>
                   <input id="additional-payment-amount" autoComplete="off" className="form-control" type="number" min="0.01" step="0.01" inputMode="decimal" autoFocus value={additionalPayment.amount} disabled={recordingPayment} onChange={(event) => setAdditionalPayment((current) => ({ ...current, amount: event.target.value }))} placeholder="0.00" />
                 </div>
               </div>
-              <InfoNote compact title="Auditable payment entry">This adds a separate, auditable payment entry. The original payment will not be changed.</InfoNote>
+              <InfoToggle label="About this payment">This adds a new payment entry. Earlier payments stay as they are, and the entry is kept in the payment history.</InfoToggle>
             </div>
             <div className="order-modal-footer">
               <button className="btn btn-secondary" disabled={recordingPayment} onClick={() => setShowAdditionalPaymentModal(false)}>Cancel</button>
@@ -2372,6 +2381,7 @@ export default function Orders() {
             <div className="order-modal-body">
               {!paymentCorrection.entries ? <InlineSkeleton /> : (
                 <>
+                  <StepHint steps={["Pick the payment", "Enter the right amount", "Give a reason", "Save"]} />
                   <div className="form-group">
                     <label htmlFor="payment-correction-entry">Payment to correct *</label>
                     <select id="payment-correction-entry" className="form-control" value={paymentCorrection.paymentId} disabled={savingCorrection}
@@ -2389,7 +2399,7 @@ export default function Orders() {
                     <input id="payment-correction-amount" autoComplete="off" className="form-control" type="number" min="0" step="0.01" inputMode="decimal"
                       value={paymentCorrection.correctAmount} disabled={savingCorrection} placeholder="0.00"
                       onChange={(event) => setPaymentCorrection((current) => ({ ...current, correctAmount: event.target.value }))} />
-                    <span className="form-hint">Enter 0 if this payment was recorded by mistake.</span>
+                    <span className="form-hint">Recorded by mistake? Enter 0.</span>
                   </div>
                   <div className="form-group">
                     <label htmlFor="payment-correction-reason">Reason *</label>
@@ -2399,12 +2409,12 @@ export default function Orders() {
                   </div>
                   {!isAdmin && (
                     <p className="form-hint" style={{ margin: "0 0 12px" }}>
-                      You can correct a payment you recorded within {staffPaymentWindowMinutes()} minute{staffPaymentWindowMinutes() === 1 ? "" : "s"} of recording it. After that, ask an administrator.
+                      Only your own payments, within {staffPaymentWindowMinutes()} minute{staffPaymentWindowMinutes() === 1 ? "" : "s"}. After that, ask an administrator.
                     </p>
                   )}
-                  <InfoNote compact title="The original payment is kept">
+                  <InfoToggle label="What happens to the old payment">
                     The recorded payment stays on record as corrected, and the correct amount is saved on the same payment date. The order's amount paid, the dashboards and analytics use the correct amount, and the correction and reason are recorded in the Audit Log.
-                  </InfoNote>
+                  </InfoToggle>
                 </>
               )}
             </div>
@@ -2425,7 +2435,7 @@ export default function Orders() {
               <span>Payment</span>
               <strong>Fully paid · ₱{Number(releaseConfirmationOrder.total_price || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
             </div>
-            <small>Confirm only after the customer has received the garment. The pickup time will be recorded and the order cannot be cancelled after release.</small>
+            <small>Confirm after handing over the laundry. A released order cannot be cancelled.</small>
           </div>
         ) : null}
         confirmLabel="Confirm Release"
@@ -2481,13 +2491,14 @@ export default function Orders() {
             </div>
 
             <div className="order-modal-body">
+              <StepHint steps={["Collect this amount", "Hand over the laundry", "Confirm & Release"]} />
               <div className="form-group">
                 <label>Remaining Amount</label>
                 <div className="form-control is-readonly" aria-readonly="true" style={{ display: "flex", alignItems: "center", fontWeight: 700 }}>
                   ₱{Math.max(0, Number(selectedOrder?.total_price || 0) - Number(selectedOrder?.amount_paid || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
               </div>
-              <InfoNote compact title="Release payment">The payment recorded when this order was placed cannot be edited. Confirming will collect this exact remaining balance and release the order.</InfoNote>
+              <InfoToggle label="What Confirm & Release does">It records this exact balance as a cash payment and marks the order Released. Earlier payments are not changed, and a released order cannot be cancelled.</InfoToggle>
             </div>
 
             <div className="order-modal-footer">

@@ -118,6 +118,13 @@ function describe(log) {
     const branch = log.branch?.name ? ` at ${log.branch.name}` : ''
     return `A payment on ${before.order_number ? `order ${before.order_number}` : 'an order'}${branch} was corrected from ${peso(before.payment_amount)} to ${peso(after.payment_amount)}; amount paid is now ${peso(after.amount_paid)}${reason}`
   }
+  if (log.action === 'customer_merged') {
+    const kept = before.kept || {}
+    const merged = before.merged || {}
+    const reason = log.reason ? ` Reason: ${String(log.reason).replace(/\.$/, '')}.` : ''
+    const orders = Number(after.orders_moved || 0)
+    return `Customer ${merged.name || 'record'} (${merged.phone || 'no phone'}) was merged into ${kept.name || 'another record'} (${kept.phone || 'no phone'}); ${orders} order${orders === 1 ? '' : 's'} moved.${reason}`
+  }
   if (log.action === 'inventory_restock') return 'An inventory restock was recorded.'
   if (log.action === 'inventory_adjustment') {
     if (after.stock_before !== undefined && after.stock_before !== null) {
@@ -190,6 +197,9 @@ export async function restoreRecord(body, identity) {
   if (!RESTORABLE_TABLES.has(table) || !id) throw Object.assign(new Error('A valid deleted record is required.'), { status: 400 })
   const { data: before, error: findError } = await database.from(table).select('*').eq('id', id).not('deleted_at', 'is', null).maybeSingle()
   if (findError || !before) throw Object.assign(new Error('Deleted record not found.'), { status: 404, details: findError })
+  if (table === 'customers' && before.merged_into_customer_id) {
+    throw Object.assign(new Error('This customer record was merged into another record, so its orders are already there. It cannot be restored.'), { status: 409 })
+  }
   // An archived customer's number can be given to a new customer, so a restore
   // must not create two active customers with the same phone.
   if (table === 'customers' && before.phone) {

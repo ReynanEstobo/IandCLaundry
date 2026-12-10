@@ -118,3 +118,23 @@ export async function lookupCustomer(phone, identity) {
   // the order form may safely hydrate the name/email to prevent duplicates.
   return { exists: true, visible: Boolean(association), customer, loyalty }
 }
+
+// Administrator only. Merges a duplicate customer record into the record to
+// keep: its orders, loyalty rewards and branch links move over, the duplicate
+// is archived and marked as merged, and the reason is audited. The database
+// function does all of it in one transaction.
+export async function mergeCustomers(body, identity) {
+  if (identity?.role !== 'admin') throw Object.assign(new Error('Only an administrator can merge customer records.'), { status: 403 })
+  const keepId = String(body?.keepId || '').trim()
+  const removeId = String(body?.removeId || '').trim()
+  const reason = String(body?.reason || '').trim()
+  if (!keepId || !removeId) throw Object.assign(new Error('Choose the record to keep and the duplicate to merge into it.'), { status: 400 })
+  if (keepId === removeId) throw Object.assign(new Error('Choose two different customer records.'), { status: 400 })
+  if (!reason) throw Object.assign(new Error('Enter the reason for the merge.'), { status: 400 })
+  if (reason.length > 500) throw Object.assign(new Error('Keep the reason under 500 characters.'), { status: 400 })
+  const { data, error } = await database.rpc('merge_customers', {
+    p_keep_id: keepId, p_remove_id: removeId, p_staff_id: identity.staffId, p_reason: reason,
+  })
+  if (error) throw Object.assign(new Error(error.message), { status: 400, details: error })
+  return { data }
+}

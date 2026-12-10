@@ -1,5 +1,6 @@
 import {
   Bell,
+  CalendarX,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -25,6 +26,7 @@ import { clearOtpSession, readOtpSession, writeOtpSession } from "../utils/otpSe
 import { passwordPolicyError } from "../utils/validation";
 import NotificationPreferences from "../components/NotificationPreferences";
 import { orderTimingProblem } from "../utils/settingsRules";
+import ClosedDaysSettings from "../components/ClosedDaysSettings";
 
 const PASSWORD_OTP_SESSION_KEY = "ic-laundry:settings-password-otp";
 const PASSWORD_OTP_COOLDOWN_KEY = "ic-laundry:settings-password-otp-cooldown";
@@ -34,6 +36,7 @@ const SETTINGS_TABS = [
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "order-timing", label: "Order timing", icon: Timer },
   { id: "loyalty", label: "Customer loyalty", icon: Gift },
+  { id: "closed-days", label: "Closed days", icon: CalendarX },
 ];
 
 function tabFromHash() {
@@ -582,6 +585,15 @@ export default function Settings() {
               <Save size={15} /> Save loyalty settings
             </LoadingButton>
           </footer>
+        </section>
+
+        {/* ====== CLOSED DAYS (forecast) ====== */}
+        <section id="settings-panel-closed-days" role="tabpanel" aria-labelledby="settings-tab-closed-days" hidden={activeTab !== "closed-days"} className="card settings-section">
+          <header className="settings-section-header">
+            <h3 id="settings-closed-days-title">Closed days</h3>
+            <p>Days a branch is closed are left out of the order forecast instead of being counted as days with no orders.</p>
+          </header>
+          <ClosedDaysSettings settingsId={settings.id} initialClosures={settings.branch_closures} />
         </section>
       </div>
       {passwordChanged && <div className="modal-overlay account-security-success-overlay" role="presentation">

@@ -202,7 +202,7 @@ export default function ServiceManagement() {
   return <div className="settings-page">
     {refreshing && <div className="section-fetch-state"><InlineSkeleton label="Refreshing service configuration…" /></div>}
     <div className="card settings-card" style={{ marginBottom: 18 }}>
-      <div className="settings-card-header"><div><h3>Services and pricing</h3><p>Every service uses per-load pricing. Configure its included kilograms, load price, excess rate, and workflow.</p></div><button className="btn btn-primary" onClick={() => openService()}><Plus size={16} /> Add service</button></div>
+      <div className="settings-card-header"><div><h3>Services and prices</h3><p>Price per load (up to the included kg), plus a rate for each extra kg.</p></div><button className="btn btn-primary" onClick={() => openService()}><Plus size={16} /> Add service</button></div>
       <div className="table-wrapper responsive-card-table"><table><thead><tr><th>Service</th><th>Load price</th><th>Excess</th><th>Workflow</th><th>Status</th><th /></tr></thead><tbody>{services.map(service => <tr key={service.id}>
         <td data-card-primary data-label="Service"><strong>{service.name}</strong>{service.description && <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>{service.description}</div>}</td>
         <td data-label="Load price">₱{Number(service.bundle_price || 0).toLocaleString()} / {Number(service.bundle_kg || 0)} kg</td><td data-label="Excess">₱{Number(service.excess_kg_price || 0).toLocaleString()} / kg</td>
@@ -214,7 +214,7 @@ export default function ServiceManagement() {
       </tr>)}</tbody></table></div>
     </div>
     <div className="card settings-card">
-      <div className="settings-card-header supply-settings-header"><div><h3>Branch inventory checklist</h3><p>Choose stock consumed per load and which inventory items staff may add to orders for this service.</p></div><AutoSaveStatus status={checklistStatus} /></div>
+      <div className="settings-card-header supply-settings-header"><div><h3>Supplies used per service</h3><p>For each branch and service: what is taken from stock per load, and what staff may add to an order.</p></div><AutoSaveStatus status={checklistStatus} /></div>
       <div className="form-row"><div className="form-group"><label htmlFor="recipe-branch">Branch</label><select id="recipe-branch" className="form-control" value={branchId} onChange={event => setBranchId(event.target.value)}>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></div><div className="form-group"><label htmlFor="recipe-service">Service</label><select id="recipe-service" className="form-control" value={serviceId} onChange={event => setServiceId(event.target.value)}>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select></div></div>
       {selectedService && <div className="pricing-card" style={{ marginBottom: 16 }}><PackageCheck size={18} /> <strong>{selectedService.name}</strong> · item quantities are multiplied by the calculated loads.</div>}
       {(invalidRequirements.length > 0 || invalidAddons.length > 0) && <div role="alert" style={{ marginBottom: 16, padding: 14, border: '1px solid #d99b2b', borderRadius: 10, background: 'rgba(217, 155, 43, 0.12)', color: 'var(--text-primary, inherit)' }}>
@@ -224,8 +224,8 @@ export default function ServiceManagement() {
           <button type="button" className="btn btn-danger btn-sm" disabled={Boolean(removingConfigId)} onClick={() => removeInvalidConfiguration(row.table, row)}>{removingConfigId === row.id ? 'Removing…' : 'Remove invalid entry'}</button>
         </div>)}
       </div>}
-      <InfoNote compact title="Optional add-ons">
-        Checking <strong>Offer as add-on</strong> only controls availability. Staff choose the quantity on the order form, up to the branch's available stock.
+      <InfoNote compact title="Add-ons">
+        <strong>Offer as add-on</strong> only makes the item available. Staff choose the quantity on the order, up to the stock on hand.
       </InfoNote>
       <div className="table-wrapper responsive-card-table services-checklist"><table><thead><tr><th>Inventory item</th><th>Available</th><th>Automatic deduction (unit/load)</th><th>Order add-on price</th></tr></thead><tbody>{branchItems.map(item => {
         const recipeOn = Object.hasOwn(recipeDraft, item.id), addonOn = Object.hasOwn(addonDraft, item.id)

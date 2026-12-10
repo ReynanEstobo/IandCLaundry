@@ -22,7 +22,9 @@ function mockEmail(t) {
     return Response.json({ success: true })
   }
   database.from = table => ({
-    select() { return this }, eq() { return this }, insert() { return this },
+    select() { return this }, eq() { return this }, insert() { return this }, in() { return this }, order() { return this },
+    // The duplicate check: no email sent before, and the claim is accepted.
+    then(resolve, reject) { return Promise.resolve({ data: [], error: null }).then(resolve, reject) },
     async maybeSingle() {
       assert.equal(table, 'orders')
       return { data: { id: 'order-1', order_number: 'IC-20261030-00000001', branch_id: 'main-branch', branch: 'Main Branch', order_items: [] }, error: null }

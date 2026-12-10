@@ -35,7 +35,7 @@ import {
 import { supabase } from "../lib/supabase";
 import { useRealtime } from "../lib/useRealtime";
 import { generateDecisionSupport } from "../services/geminiService";
-import { loadForecastRecords, loadRevenueForecast } from "../services/revenueForecast";
+import { loadBranchClosures, loadForecastRecords, loadRevenueForecast } from "../services/revenueForecast";
 import { useShowPageLoader, InlineSkeleton, LoadingVisual, PageError, PageLoader } from "../components/AsyncState";
 import LoadingButton from '../components/LoadingButton'
 import { analyticsPeriod, chartGrouping, chartTooltipDate, paymentChartData } from '../utils/chartDates'
@@ -127,8 +127,14 @@ const DemandForecastTooltip = ({ active, payload, label }) => {
   return (
     <div style={{ background: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 14px", color: "var(--text-primary)" }}>
       <div style={{ fontWeight: 600, marginBottom: 6 }}>{chartTooltipDate(label, payload)}</div>
-      <div style={{ color: "#0ea5e9", fontSize: 13 }}>Estimated orders: <strong>{Number(payload[0].value).toLocaleString()}</strong></div>
-      <div style={{ color: "var(--text-muted)", fontSize: 11, marginTop: 4 }}>Confidence: {payload[0].payload.confidence || "low"}</div>
+      {payload[0].payload.closed ? (
+        <div style={{ color: "var(--text-muted)", fontSize: 13 }}>Branch closed (set in Settings): no estimate</div>
+      ) : (
+        <>
+          <div style={{ color: "#0ea5e9", fontSize: 13 }}>Estimated orders: <strong>{Number(payload[0].value).toLocaleString()}</strong></div>
+          <div style={{ color: "var(--text-muted)", fontSize: 11, marginTop: 4 }}>Data sufficiency: {payload[0].payload.confidence || "low"}</div>
+        </>
+      )}
     </div>
   );
 };
@@ -154,7 +160,7 @@ function SubFilter({ value, onChange, options, disabled = false }) {
 
 // A short operational list. Ranked lists number their rows; plain lists (such
 // as dates) do not. Long lists show `limit` rows until the reader expands them.
-function OperationalList({ icon, title, accent, empty, items, limit = items.length, ranked = true }) {
+function OperationalList({ icon, title, note, accent, empty, items, limit = items.length, ranked = true }) {
   const [expanded, setExpanded] = useState(false);
   const visibleItems = expanded ? items : items.slice(0, limit);
   return (
@@ -163,6 +169,7 @@ function OperationalList({ icon, title, accent, empty, items, limit = items.leng
         {icon}
         <h4>{title}</h4>
       </header>
+      {note && <p className="analytics-card-note">{note}</p>}
       {items.length ? (
         <>
           <ol className={`operational-list-items ${ranked ? "is-ranked" : ""} ${expanded ? "is-expanded" : ""}`}>
@@ -503,7 +510,7 @@ export default function Analytics() {
       const weeklyPreset = range === "weekly" && !(customRange.start && customRange.end);
       const learning = weeklyPreset
         ? await loadForecastRecords(supabase, { branch: selectedBranch })
-        : { orders: orderData, payments: paymentData, period: analyticsPeriod(range, customRange) };
+        : { orders: orderData, payments: paymentData, period: analyticsPeriod(range, customRange), closures: await loadBranchClosures(supabase) };
       if (requestId !== forecastRequestId.current) return null;
       const result = await loadRevenueForecast({
         orders: learning.orders,
@@ -513,6 +520,7 @@ export default function Analytics() {
         branch: selectedBranch,
         customRange,
         forceRefresh,
+        closures: learning.closures || [],
       });
       // A newer filter may have started while this one was waiting.
       if (requestId !== forecastRequestId.current) return null;
@@ -755,7 +763,7 @@ Rules:
       ...descriptiveData.map((item) => [item.date, item.revenue || 0, item.expenses || 0]),
       [],
       ["Cash-Receipt Forecast"],
-      ["Forecast Date", "Predicted Cash Received (PHP)", "Predicted Orders", "Confidence"],
+      ["Forecast Date", "Predicted Cash Received (PHP)", "Predicted Orders", "Data Sufficiency"],
       ...forecastData.map((item) => [item.forecastDate || item.date, item.predicted || 0, item.predictedOrders || 0, item.confidence || "low"]),
       [],
       ["Services by Service Sales"],
@@ -800,7 +808,7 @@ Rules:
       <p class=\"basis\"><strong>Financial basis:</strong> Cash received is recognized on the payment collection date (<code>paid_at</code>). Historical backfill rows use the best available order timestamp. Expenses are reported on their recorded expense date.</p>
       <section class=\"cards\"><div class=\"card\"><div class=\"label\">Cash received</div><div class=\"value\">${peso(stats.totalRevenue)}</div></div><div class=\"card\"><div class=\"label\">Recorded expenses</div><div class=\"value\">${peso(stats.totalExpenses)}</div></div><div class=\"card\"><div class=\"label\">Net cash position</div><div class=\"value\">${peso(stats.profit)}</div></div><div class=\"card\"><div class=\"label\">Orders created</div><div class=\"value\">${stats.totalOrders || 0}</div></div><div class=\"card\"><div class=\"label\">Payment entries</div><div class=\"value\">${payments.length}</div></div></section>
       <h2>Cash Received &amp; Expense Trend</h2><table><thead><tr><th>Period</th><th>Cash Received</th><th>Expenses</th></tr></thead><tbody>${trendRows}</tbody></table>
-      <h2>Cash-Receipt Forecast</h2><table><thead><tr><th>Forecast date</th><th>Predicted cash received</th><th>Predicted orders</th><th>Confidence</th></tr></thead><tbody>${forecastRows}</tbody></table>
+      <h2>Cash-Receipt Forecast</h2><table><thead><tr><th>Forecast date</th><th>Predicted cash received</th><th>Predicted orders</th><th>Data sufficiency</th></tr></thead><tbody>${forecastRows}</tbody></table>
       <h2>Services by Service Sales</h2><table><thead><tr><th>Service</th><th>Service requests</th><th>Service sales</th></tr></thead><tbody>${serviceRows}</tbody></table>
       <h2>Branches by Cash Received</h2><table><thead><tr><th>Branch</th><th>Orders created</th><th>Cash received</th></tr></thead><tbody>${branchRows}</tbody></table>
       <h2>AI-Assisted Decision Support</h2><ul>${insightMarkup}</ul><p class=\"footer\">Forecast method: ${html(forecastModel || "Not available")}. Forecasts are decision-support estimates and should be reviewed alongside current branch operations.</p>
@@ -1014,6 +1022,7 @@ Rules:
               </div>
               <h3 style={{ margin: 0 }}>Operational Performance</h3>
             </div>
+            <p className="analytics-card-note">Customers, released orders and turnaround for the selected period and branch.</p>
           </div>
         </div>
 
@@ -1052,9 +1061,9 @@ Rules:
         </div>
 
         <div className="operational-lists">
-          <OperationalList icon={<TrendingUp size={17} />} title="High-Performing Services" accent="#8b5cf6" empty="No service data yet" items={operationalSummary.topServices.map((service) => `${service.name} · ${service.orders} service requests · ${formatPeso(service.revenue)}`)} />
-          <OperationalList icon={<Building2 size={17} />} title="Top Branches" accent="#0ea5e9" empty="No branch data yet" items={operationalSummary.topBranches.map((branchMetric) => `${branchMetric.name} · ${branchMetric.orders} ${branchMetric.orders === 1 ? "order" : "orders"} created · ${formatPeso(branchMetric.revenue)}`)} />
-          <OperationalList icon={<Users size={17} />} title="Daily New Customers" accent="#0284c7" empty="No new customer profiles in this scope" ranked={false} limit={7} items={[...operationalSummary.dailyNewCustomers].reverse().map((item) => `${format(new Date(`${item.date}T00:00:00`), "MMM d, yyyy")} · ${item.count} new customer${item.count === 1 ? "" : "s"}`)} />
+          <OperationalList icon={<TrendingUp size={17} />} title="Top Services" note="Ranked by service sales. One order can have several services, so service requests are not orders." accent="#8b5cf6" empty="No service data yet" items={operationalSummary.topServices.map((service) => `${service.name} · ${service.orders} service requests · ${formatPeso(service.revenue)}`)} />
+          <OperationalList icon={<Building2 size={17} />} title="Top Branches" note="Ranked by cash received." accent="#0ea5e9" empty="No branch data yet" items={operationalSummary.topBranches.map((branchMetric) => `${branchMetric.name} · ${branchMetric.orders} ${branchMetric.orders === 1 ? "order" : "orders"} created · ${formatPeso(branchMetric.revenue)}`)} />
+          <OperationalList icon={<Users size={17} />} title="Daily New Customers" note="New customer records, by the day they were added." accent="#0284c7" empty="No new customer profiles in this scope" ranked={false} limit={7} items={[...operationalSummary.dailyNewCustomers].reverse().map((item) => `${format(new Date(`${item.date}T00:00:00`), "MMM d, yyyy")} · ${item.count} new customer${item.count === 1 ? "" : "s"}`)} />
         </div>
       </div>
 
@@ -1084,16 +1093,10 @@ Rules:
         {/* REVENUE EXPENSE */}
         <div className="card">
           <div className="card-header">
-            <h3>Cash Received & Expense Trend</h3>
-
-            <p
-              style={{
-                fontSize: 12,
-                color: "var(--text-muted)",
-              }}
-            >
-              Descriptive Analytics
-            </p>
+            <div>
+              <h3>Cash Received & Expense Trend</h3>
+              <p className="analytics-card-note">Cash actually received and expenses recorded, per period. Unpaid balances are not counted.</p>
+            </div>
           </div>
 
           <ResponsiveContainer width="100%" height={280}>
@@ -1136,20 +1139,10 @@ Rules:
         {/* FORECAST */}
         <div className="card">
           <div className="card-header">
-            <h3>Revenue Forecasting</h3>
-
-            <p
-              style={{
-                fontSize: 12,
-                color: "var(--text-muted)",
-                maxWidth: 260,
-                textAlign: "right",
-                lineHeight: 1.35,
-                margin: 0,
-              }}
-            >
-              Predictive Analytics
-            </p>
+            <div>
+              <h3>Cash-Receipt Forecast</h3>
+              <p className="analytics-card-note">Estimated cash to be received in the coming periods. An estimate for planning, not a promise.</p>
+            </div>
           </div>
           {!forecastLoading && <AiSourceNote meta={forecastAiMeta} label="forecast" />}
 
@@ -1197,7 +1190,7 @@ Rules:
               <h3>Forecast Laundry Order Demand</h3>
             </div>
             <p className="analytics-demand-forecast-description">
-              Estimated orders per period. Confidence is capped by historical volume and consistency.
+              Estimated orders per period. Data sufficiency (low, medium, high) shows how much complete history was used, not how likely the estimate is to be right.
             </p>
           </div>
           {!forecastLoading && <AiSourceNote meta={forecastAiMeta} label="forecast" />}
@@ -1266,7 +1259,7 @@ Rules:
               Decision Support Options
             </h3>
             <p className="decision-support-scope">
-              One option for each area: service demand, staffing, inventory usage, and branch performance.
+              One suggestion for each area: service demand, staffing, supplies, and branches. Suggestions to consider, not instructions.
             </p>
           </div>
           {!aiLoading && <AiSourceNote meta={insightAiMeta} label="decision support" />}

@@ -1,5 +1,5 @@
 import { format } from "date-fns";
-import { Edit2, Gift, Phone, Trash2, X } from "lucide-react";
+import { Edit2, GitMerge, Gift, Phone, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import useEscapeToClose from "../components/useEscapeToClose";
 import toast from "react-hot-toast";
@@ -15,6 +15,7 @@ import { useSearchPending, SearchStatusIcon, useChangedRows, DataTable, EmptySta
 import Pagination from "../components/Pagination";
 import { isValidPhilippineMobile, normalizePhone } from "../utils/validation";
 import useActiveBranches from "../hooks/useActiveBranches";
+import MergeCustomerDialog from "../components/MergeCustomerDialog";
 
 export default function Customers() {
   const branchNames = useActiveBranches();
@@ -28,6 +29,7 @@ export default function Customers() {
   const [showModal, setShowModal] = useState(false);
   const [customerToDelete, setCustomerToDelete] = useState(null);
   const [rewardCustomer, setRewardCustomer] = useState(null);
+  const [mergeCustomer, setMergeCustomer] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -250,7 +252,10 @@ export default function Customers() {
                         </button>
                         <RowActionsMenu
                           label={`More actions for ${c.name}`}
-                          items={[{ key: "archive", label: "Archive customer", icon: Trash2, tone: "danger", onSelect: () => setCustomerToDelete(c) }]}
+                          items={[
+                            ...(isAdmin ? [{ key: "merge", label: "Merge duplicate record", icon: GitMerge, onSelect: () => setMergeCustomer(c) }] : []),
+                            { key: "archive", label: "Archive customer", icon: Trash2, tone: "danger", onSelect: () => setCustomerToDelete(c) },
+                          ]}
                         />
                       </div>
                     </td>
@@ -401,6 +406,9 @@ export default function Customers() {
             <div className="modal-footer"><button className="btn btn-secondary" onClick={() => setRewardCustomer(null)}>Close</button></div>
           </div>
         </div>
+      )}
+      {isAdmin && mergeCustomer && (
+        <MergeCustomerDialog customer={mergeCustomer} onClose={() => setMergeCustomer(null)} onMerged={() => loadCustomers(true)} />
       )}
       <ConfirmDialog
         open={Boolean(customerToDelete)}

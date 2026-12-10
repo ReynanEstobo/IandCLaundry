@@ -356,7 +356,7 @@ function addPlanningSheet(workbook, model) {
   sectionBand(sheet, sheet.lastRow.number + 1, 'EXPECTED ACTIVITY AHEAD', 6, COLORS.purple)
   const forecastRows = model.forecastData.map((item) => [item.forecastPeriod || item.forecastDate || item.date, number(item.predicted), number(item.predictedOrders), text(item.confidence || 'Low')])
   addTable(sheet,
-    ['Forecast Date', 'Estimated Customer Payments', 'Estimated Orders', 'Confidence'],
+    ['Forecast Date', 'Estimated Customer Payments', 'Estimated Orders', 'Data Sufficiency'],
     forecastRows,
     { currencyColumns: [2], empty: 'No forecast is available for this reporting scope.' },
   )

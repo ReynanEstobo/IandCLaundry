@@ -90,3 +90,7 @@ export async function correctOrderPayment(paymentId, correctAmount, reason) {
 export async function correctInventoryStock(itemId, newStock, reason) {
   return apiFetch('/api/inventory/correct-stock', { method: 'POST', body: JSON.stringify({ itemId, newStock, reason }) })
 }
+
+export async function mergeCustomerRecords(keepId, removeId, reason) {
+  return apiFetch('/api/customers/merge', { method: 'POST', body: JSON.stringify({ keepId, removeId, reason }) })
+}

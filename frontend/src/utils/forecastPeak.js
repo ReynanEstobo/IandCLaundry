@@ -4,7 +4,9 @@
 // having more days than another is never presented as a peak.
 const PEAK_MARGIN = 1.1 // at least 10% above the average of the other periods
 
-export function forecastPeak(points = [], grouping = 'weekly') {
+export function forecastPeak(allPoints = [], grouping = 'weekly') {
+  // A day the branch is known to be closed has no estimate and cannot be the peak.
+  const points = allPoints.filter(point => !point?.closed)
   const orders = points.map(point => Math.max(0, Number(point?.predictedOrders) || 0))
   if (orders.length < 2 || !orders.some(value => value > 0)) return null
   const highest = Math.max(...orders)
@@ -16,7 +18,7 @@ export function forecastPeak(points = [], grouping = 'weekly') {
   return {
     distinct,
     unit,
-    index,
+    index: allPoints.indexOf(points[index]),
     label: points[index]?.fullDate || points[index]?.date || '',
     orders: highest,
     othersAverage: Math.round(othersAverage),

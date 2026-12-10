@@ -342,6 +342,9 @@ export default function Inventory() {
 
       </TableToolbar>
 
+      <p className="analytics-card-note page-intro-note">
+        Stock on hand per branch. <strong>Days left</strong> is how long the stock lasts at the average daily use of the last 30 days: red is 3 days or less, orange is 7 days or less.
+      </p>
       {refreshing && <div className="section-fetch-state"><InlineSkeleton label="Refreshing inventory…" /></div>}
 
       <DataTable ariaLabel="Inventory items" busy={refreshing || searching}>
@@ -350,9 +353,9 @@ export default function Inventory() {
                 <SortableHeader label="Item" column="item" sort={sort} onSort={requestSort} />
                 {role === "admin" && <SortableHeader label="Branch" column="branch" sort={sort} onSort={requestSort} />}
                 <SortableHeader label="Stock" column="stock" sort={sort} onSort={requestSort} />
-                <SortableHeader label="Min Level" column="minimum" sort={sort} onSort={requestSort} />
+                <SortableHeader label="Minimum" column="minimum" sort={sort} onSort={requestSort} />
                 <SortableHeader label="Status" column="status" sort={sort} onSort={requestSort} />
-                <SortableHeader label="Forecast" column="forecast" sort={sort} onSort={requestSort} />
+                <SortableHeader label="Days left (est.)" column="forecast" sort={sort} onSort={requestSort} />
                 <th>Actions</th>
               </tr>
             </thead>
@@ -491,7 +494,7 @@ export default function Inventory() {
                           <span
                             style={{ color: "var(--text-muted)", fontSize: 12 }}
                           >
-                            No data
+                            Not enough use yet
                           </span>
                         )}
                       </td>

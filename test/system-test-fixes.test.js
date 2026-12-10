@@ -341,7 +341,7 @@ test('the correction box checks the order first, counts down, and closes when th
   assert.match(orders, /async function openCorrection[\s\S]{0,200}correctionProblem\(current, order\.status\)/, 'checked before the box opens')
   assert.match(orders, /async function confirmCorrection[\s\S]{0,400}correctionProblem\(await latestOrder\(shown\), shown\.status\)/, 'and again before it is saved')
   assert.match(orders, /Someone changed it in the meantime, so nothing was changed/)
-  assert.match(orders, /You can undo your step for <strong>\{correctionSecondsLeft\}<\/strong>/)
+  assert.match(orders, /Time left: <strong>\{correctionSecondsLeft\}<\/strong>/)
   assert.match(orders, /Your undo time ran out before the correction was confirmed/)
   assert.match(orders, /only an administrator can correct this order now\|one stage forward or one stage backward\/i\.test\(lastStageError\.current\)[\s\S]{0,200}closeCorrection\(\)/)
   assert.match(orders, /hint: moveBackInfo\(order\)\.hint, icon: RotateCcw, disabled: true/)

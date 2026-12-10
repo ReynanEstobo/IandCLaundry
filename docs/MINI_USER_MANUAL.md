@@ -239,7 +239,7 @@ Archived or inactive services cannot be selected for new orders. Existing orders
 
 ### 6.2 Configure automatic deductions and add-ons
 
-1. On **Services**, go to **Branch inventory checklist**.
+1. On **Services**, go to **Supplies used per service**.
 2. Select the branch and service.
 3. For an item consumed automatically, select **Deduct automatically** and enter the quantity used per load.
 4. For an optional customer add-on, select **Offer as add-on** and enter its selling price per unit.

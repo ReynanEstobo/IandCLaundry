@@ -24,7 +24,7 @@ export default function RevenueForecastFigure({ forecast, scopeNote }) {
     <>
       <span>Revenue forecast · {next.fullDate}</span>
       <strong>{formatPeso(next.predicted)}</strong>
-      <small className="staff-dss-next">{source} · {next.confidence || 'low'} confidence · {scopeNote}</small>
+      <small className="staff-dss-next">{source} · {next.confidence || 'low'} data sufficiency · {scopeNote}</small>
       <small>About {Number(next.predictedOrders) || 0} orders expected. An estimate, not guaranteed income.</small>
     </>
   )

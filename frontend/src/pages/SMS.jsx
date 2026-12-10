@@ -189,7 +189,8 @@ I&C Laundry`,
         }),
       });
 
-      toast.success(`Email sent to ${order.customers.email}`);
+      if (result.duplicate) toast(result.message);
+      else toast.success(`Email sent to ${order.customers.email}`);
       if (result.auditRecorded === false) toast.error("Email was sent, but its audit record could not be saved.");
     } catch (error) {
       toast.error(error.message || "Failed to send email");
@@ -205,8 +206,9 @@ I&C Laundry`,
   async function retryFailedEmail(delivery) {
     setRetrying((current) => ({ ...current, [delivery.id]: true }));
     try {
-      await retryEmail(delivery.id);
-      toast.success(`Email resent to ${delivery.recipient_email}`);
+      const result = await retryEmail(delivery.id);
+      if (result?.duplicate) toast(result.message);
+      else toast.success(`Email resent to ${delivery.recipient_email}`);
     } catch (error) {
       toast.error(error.message || "Email retry failed");
     } finally {

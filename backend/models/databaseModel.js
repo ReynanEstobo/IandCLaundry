@@ -421,6 +421,7 @@ function validateResourcePayload(table, payload, operation) {
       wholeNumber('loyalty_free_load_milestone', 'Free load order', 2, 1_000)
       wholeNumber('loyalty_discount_percent', 'Discount percentage', 1, 100)
       wholeNumber('loyalty_reward_expiry_days', 'Reward expiry', 1, 3_650)
+      if (has('branch_closures')) value.branch_closures = assertBranchClosures(value.branch_closures)
       if (has('loyalty_discount_milestone') && has('loyalty_free_load_milestone') && value.loyalty_free_load_milestone <= value.loyalty_discount_milestone) {
         throw Object.assign(new Error('The free load order must come after the discount reward order.'), { status: 400 })
       }
@@ -435,6 +436,28 @@ function validateResourcePayload(table, payload, operation) {
     return value
   }
   return Array.isArray(payload) ? payload.map(validateOne) : validateOne(payload)
+}
+
+// Closed days used by the forecast: [{ branch, date, reason }], where branch is
+// a branch name or 'all'. Duplicate branch-date pairs are kept once.
+function assertBranchClosures(list) {
+  if (!Array.isArray(list)) throw Object.assign(new Error('Closed days must be a list.'), { status: 400 })
+  if (list.length > 1000) throw Object.assign(new Error('Keep the closed-day list under 1,000 entries.'), { status: 400 })
+  const seen = new Set()
+  const clean = []
+  for (const item of list) {
+    const date = String(item?.date || '')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      throw Object.assign(new Error('Each closed day needs a valid date.'), { status: 400 })
+    }
+    const branch = String(item?.branch || 'all').trim().slice(0, 120) || 'all'
+    const reason = String(item?.reason || '').trim().slice(0, 200)
+    const key = `${branch}|${date}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    clean.push({ branch, date, reason })
+  }
+  return clean.sort((a, b) => a.date.localeCompare(b.date) || a.branch.localeCompare(b.branch))
 }
 
 export async function execute(table, request, identity) {

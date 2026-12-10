@@ -65,6 +65,73 @@ function normalizedPayload(body) {
   }
 }
 
+// Order emails that go out once per event (panel comment 103). Custom emails
+// are not limited.
+const ONCE_PER_EVENT = new Set(['order_received', 'ready_for_pickup', 'ready_correction'])
+
+async function sentOrderEmails(orderId) {
+  const { data, error } = await database.from('email_delivery_audit')
+    .select('notification_type, recipient_email, attempted_at')
+    .eq('order_id', orderId).eq('status', 'sent')
+    .in('notification_type', [...ONCE_PER_EVENT])
+    .order('attempted_at', { ascending: true })
+  if (error) throw Object.assign(new Error('Unable to check which emails this customer already received.'), { status: 500, details: error })
+  return data || []
+}
+
+// The key of the event an order email belongs to, and the earlier email for
+// the same event if one was already sent to this address. A "ready" email
+// starts a new event after each "not ready yet" correction, so a re-readied
+// order is emailed again. A corrected address (a typo fixed by staff) is a
+// different recipient and still gets the email.
+export function orderEmailEvent(type, orderId, recipient, allSent = []) {
+  const address = String(recipient || '').trim().toLowerCase()
+  const sent = allSent.filter(email => String(email.recipient_email || '').trim().toLowerCase() === address)
+  const count = kind => sent.filter(email => email.notification_type === kind).length
+  const latestReadyType = [...sent].reverse().find(email => email.notification_type !== 'order_received')
+  if (type === 'order_received') {
+    return { key: `order_received:${orderId}:${address}`, earlier: sent.find(email => email.notification_type === 'order_received') || null }
+  }
+  if (type === 'ready_for_pickup') {
+    return { key: `ready_for_pickup:${orderId}:${address}:${count('ready_correction')}`, earlier: latestReadyType?.notification_type === 'ready_for_pickup' ? latestReadyType : null }
+  }
+  return { key: `ready_correction:${orderId}:${address}:${count('ready_for_pickup')}`, earlier: latestReadyType?.notification_type === 'ready_correction' ? latestReadyType : null }
+}
+
+function duplicateResult(type, earlier) {
+  const when = earlier?.attempted_at
+    ? new Date(earlier.attempted_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+    : null
+  const label = { order_received: 'order received', ready_for_pickup: 'ready-for-pickup', ready_correction: 'correction' }[type]
+  return {
+    success: true,
+    duplicate: true,
+    to: earlier?.recipient_email || null,
+    sentAt: earlier?.attempted_at || null,
+    message: when
+      ? `The ${label} email for this order was already sent to ${earlier.recipient_email} on ${when}, so it was not sent again.`
+      : `The ${label} email for this order is already being sent, so it was not sent again.`,
+  }
+}
+
+// Claims the event before sending. Returns false when another request already
+// claimed it. A missing claims table (migration not yet run) does not block email.
+async function claimOrderEmail(key, message, identity) {
+  const { error } = await database.from('email_send_claims').insert({
+    dedupe_key: key, order_id: message.orderId, notification_type: message.notificationType,
+    recipient_email: message.to, claimed_by_staff_id: identity.staffId || null,
+  })
+  if (!error) return true
+  if (error.code === '23505') return false
+  if (error.code === '42P01') return true
+  throw Object.assign(new Error('Unable to check whether this email was already sent.'), { status: 500, details: error })
+}
+
+async function releaseOrderEmailClaim(key) {
+  const { error } = await database.from('email_send_claims').delete().eq('dedupe_key', key)
+  if (error) console.error('Unable to release an email claim after a failed send:', error)
+}
+
 async function deliver(payload, identity, retryOfId = null) {
   requireActiveStaff(identity)
   const message = normalizedPayload(payload)
@@ -77,6 +144,15 @@ async function deliver(payload, identity, retryOfId = null) {
     throw badRequest('Order notifications must include the related order.')
   }
   const context = await orderContext(message.orderId, identity)
+
+  let claimKey = null
+  if (ONCE_PER_EVENT.has(message.notificationType) && context.order?.id) {
+    const event = orderEmailEvent(message.notificationType, context.order.id, message.to, await sentOrderEmails(context.order.id))
+    if (event.earlier) return duplicateResult(message.notificationType, event.earlier)
+    if (!(await claimOrderEmail(event.key, message, identity))) return duplicateResult(message.notificationType, null)
+    claimKey = event.key
+  }
+
   const baseAudit = {
     order_id: context.order?.id || null,
     branch_id: context.branchId,
@@ -94,6 +170,7 @@ async function deliver(payload, identity, retryOfId = null) {
   try {
     result = await sendEmail(message)
   } catch (error) {
+    if (claimKey) await releaseOrderEmailClaim(claimKey)
     try {
       await appendDeliveryAudit({
         ...baseAudit,
@@ -162,6 +239,7 @@ export async function sendReadyCorrectionEmail(orderId, identity) {
   })
   try {
     const result = await deliver({ to: latest.recipient_email, ...message, orderId, notificationType: 'ready_correction' }, identity)
+    if (result?.duplicate) return { status: 'not_needed' }
     return { status: 'sent', to: latest.recipient_email, auditRecorded: result?.auditRecorded !== false }
   } catch (sendError) {
     return { status: 'failed', to: latest.recipient_email, error: sendError.message || 'The email could not be sent.' }

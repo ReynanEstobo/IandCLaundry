@@ -1,7 +1,7 @@
 import { authenticate, requireAdmin } from '../backend/middleware/authenticate.js'
 import { handleData } from '../backend/controllers/dataController.js'
 import { cancelOrder, collectOrderPayment, correctInventoryStock, correctOrderPayment, createInventoryItem, createOrder, restockInventory, settleAndReleaseOrder, transitionAllOrderItems, transitionOrder, transitionOrderItem, updateOrderItemSupplies } from '../backend/controllers/operationController.js'
-import { listVisibleCustomers, lookupCustomer } from '../backend/controllers/customerController.js'
+import { listVisibleCustomers, lookupCustomer, mergeCustomers } from '../backend/controllers/customerController.js'
 import { listAuditLog, restoreRecord } from '../backend/controllers/auditController.js'
 import { signUp, getMe, requestForgotPasswordOtp, requestPasswordOtp, resetForgottenPassword, updatePassword, verifyForgotPasswordOtp, verifyPasswordChangeOtp } from '../backend/controllers/authController.js'
 import { provisionStaff, resetStaffCredentials, updateProvisionedStaff } from '../backend/controllers/staffProvisionController.js'
@@ -220,6 +220,7 @@ async function api(request, env) {
   if (method === 'POST' && path === 'orders/items/transition') return json(await transitionOrderItem(await body(request), await signedIn()))
   if (method === 'POST' && path === 'orders/items/transition-all') return json(await transitionAllOrderItems(await body(request), await signedIn()))
   if (method === 'POST' && path === 'orders/collect-payment') return json(await collectOrderPayment(await body(request), await signedIn()))
+  if (method === 'POST' && path === 'customers/merge') return json(await mergeCustomers(await body(request), await signedIn()))
   if (method === 'POST' && path === 'orders/correct-payment') return json(await correctOrderPayment(await body(request), await signedIn()))
   if (method === 'POST' && path === 'inventory/correct-stock') return json(await correctInventoryStock(await body(request), await signedIn()))
   if (method === 'POST' && path === 'orders/settle-and-release') return json(await settleAndReleaseOrder(await body(request), await signedIn()))

@@ -366,8 +366,8 @@ async function askGeminiSafely(prompt, validate, fresh = false) {
 function baselineForecast(history, forecastDates, { reason, reasonMessage, retryAfterMs = null }, monthTotals = false) {
   return {
     predictions: localForecast(history, forecastDates, monthTotals),
-    insights: [{ title: 'Local trend baseline', description: `${reasonMessage} This forecast uses the average of the recorded data and should be treated as low confidence.` }],
-    method: 'Local trend baseline · low confidence',
+    insights: [{ title: 'Local trend baseline', description: `${reasonMessage} This forecast uses the average of the recorded data and should be treated as a rough estimate (low data sufficiency).` }],
+    method: 'Local trend baseline · low data sufficiency',
     model: 'Local fallback',
     source: 'baseline',
     isFallback: true,
@@ -405,10 +405,61 @@ function decisionSupportInsights(parsed) {
   return insights.map((item, index) => ({ ...item, area: DECISION_AREAS[index] }))
 }
 
-export async function generateForecast({ history, forecastDates, branch, range, refresh = false }) {
+// High data sufficiency also needs the history to be nearly complete: at least
+// this share of the open days must have a record. A long history with many
+// days missing (for example ten days without logbook records) stays medium.
+export const HIGH_SUFFICIENCY_MIN_COMPLETENESS = 0.9
+
+/**
+ * A history day may carry `status`: 'closed' (the branch did not open) or
+ * 'missing' (the branch opened but has no record). Neither is a zero-order day,
+ * so neither is sent to Gemini or counted in an average. A day without a
+ * status is a recorded day. `closedDates` are forecast dates on which the
+ * branch is known to be closed: they get no estimate and cannot be the peak.
+ */
+export async function generateForecast({ history, forecastDates, closedDates = [], branch, range, refresh = false }) {
   if (!Array.isArray(forecastDates) || !forecastDates.length) {
     throw Object.assign(new Error('Forecast dates are required'), { status: 400 })
   }
+  const days = Array.isArray(history) ? history : []
+  const openDays = days.filter(day => day?.status !== 'closed')
+  const missingDays = openDays.filter(day => day?.status === 'missing').length
+  const recordedDays = openDays
+    .filter(day => day?.status !== 'missing')
+    .map(({ status, ...day }) => day)
+  const completeness = recordedDays.length + missingDays > 0
+    ? recordedDays.length / (recordedDays.length + missingDays)
+    : 0
+
+  const closed = asksForMonthTotals(range, forecastDates)
+    ? new Set()
+    : new Set((Array.isArray(closedDates) ? closedDates : []).map(String).filter(date => forecastDates.includes(date)))
+  const openDates = forecastDates.filter(date => !closed.has(date))
+  const closedPrediction = date => ({ date, predictedRevenue: 0, predictedOrders: 0, confidence: 'low', closed: true })
+  if (!openDates.length) {
+    return {
+      predictions: forecastDates.map(closedPrediction),
+      insights: [{ title: 'Branch closed', description: 'Every forecast date is marked as a closed day, so no estimate was made.' }],
+      method: 'Closed days',
+      model: 'None',
+      source: 'baseline',
+      reason: 'closed',
+      reasonMessage: 'Every forecast date is marked as a closed day.',
+      completeness,
+    }
+  }
+
+  const result = await forecastOpenDates({ history: recordedDays, forecastDates: openDates, completeness, branch, range, refresh })
+  if (!closed.size) return { ...result, completeness }
+  const byDate = new Map(result.predictions.map(item => [item.date, item]))
+  return {
+    ...result,
+    predictions: forecastDates.map(date => (closed.has(date) ? closedPrediction(date) : byDate.get(date))),
+    completeness,
+  }
+}
+
+async function forecastOpenDates({ history, forecastDates, completeness = 1, branch, range, refresh = false }) {
   history = Array.isArray(history) ? history : []
   // Days before the first order or payment are not part of the shop's record:
   // counting them as zero-order days would drag every average down.
@@ -476,7 +527,7 @@ Rules:
 - predictedRevenue and predictedOrders must be non-negative numbers.
 - predictedRevenue is a Philippine-peso (PHP) amount.
 - Make conservative forecasts when history is sparse.${patternRules}
-- Use low confidence with fewer than ${mediumAt} historical observations, medium with ${mediumAt}–${highAt - 1}, and high only with at least ${highAt} observations and a consistent pattern. The server will enforce this ceiling.
+- Use low confidence with fewer than ${mediumAt} historical observations, medium with ${mediumAt}–${highAt - 1}, and high only with at least ${highAt} observations, a consistent pattern, and records for at least ${Math.round(HIGH_SUFFICIENCY_MIN_COMPLETENESS * 100)}% of open days (this history: ${Math.round(completeness * 100)}%). The server will enforce this ceiling.
 - Provide 2 or 3 practical recommendations covering peak demand, staffing, inventory, service demand, or branch performance when supported by the data.
 - Do not use markdown.`, text => {
     const result = forecastPredictions(parseJsonObject(text), forecastDates)
@@ -502,7 +553,7 @@ Rules:
   const predictions = forecastDates.map((date, index) => {
     const item = items[index]
     const modelConfidence = ['low', 'medium', 'high'].includes(item.confidence) ? item.confidence : 'low'
-    const confidenceCeiling = history.length >= highAt && stableOrderPattern ? 'high' : history.length >= mediumAt ? 'medium' : 'low'
+    const confidenceCeiling = history.length >= highAt && stableOrderPattern && completeness >= HIGH_SUFFICIENCY_MIN_COMPLETENESS ? 'high' : history.length >= mediumAt ? 'medium' : 'low'
     const confidenceRank = { low: 0, medium: 1, high: 2 }
     return {
       date,
