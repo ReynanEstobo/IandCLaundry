@@ -37,7 +37,7 @@ test('corporate analytics CSV contains report controls and complete management s
   assert.match(report.csv, /I&C LAUNDRY MANAGEMENT PERFORMANCE REPORT/)
   assert.match(report.csv, /REPORT CONTROL/)
   assert.match(report.csv, /SERVICE PERFORMANCE/)
-  assert.match(report.csv, /STAFF PRODUCTIVITY/)
+  assert.doesNotMatch(report.csv, /STAFF PRODUCTIVITY/)
   assert.match(report.csv, /INVENTORY ATTENTION LIST/)
   assert.match(report.csv, /RECOMMENDED MANAGEMENT ACTIONS/)
   assert.match(report.csv, /distinct non-cancelled orders/i)
@@ -56,11 +56,14 @@ test('print report is I&C branded and includes governance and sign-off content',
   assert.match(report.printHtml, /What Management Should Know/)
 })
 
-test('staff rows show orders created and released separately, with the release rate of their own orders', () => {
-  assert.match(report.csv, /"Orders Created","Orders Released","Created Orders Released \(%\)"/)
-  assert.match(report.csv, /"Maria Santos","2","1","50\.0"/)
-  assert.match(report.csv, /"Ana Reyes","0","3","0\.0"/)
-  assert.match(report.printHtml, /Orders Created<\/th>/)
+test('reports leave out staff productivity and staff names', () => {
+  for (const output of [report.csv, report.printHtml]) {
+    assert.doesNotMatch(output, /staff productivity/i)
+    assert.doesNotMatch(output, /Staff and Completed Pickups/)
+    assert.doesNotMatch(output, /Maria Santos|Ana Reyes/)
+  }
+  // The remaining printed sections stay numbered in order.
+  assert.deepEqual([...report.printHtml.matchAll(/<h2>(\d\d) · /g)].map((match) => match[1]), ['01', '02', '03', '04', '05', '06', '07', '08'])
 })
 
 test('turnaround is described as receiving to ready for pickup', () => {
@@ -84,6 +87,8 @@ test('spreadsheet export is a styled multi-sheet I&C management workbook', async
   assert.equal(summary.getCell('A1').value, 'I&C LAUNDRY MANAGEMENT REPORT')
   assert.equal(summary.getCell('A1').fill.fgColor.argb, '123F5C')
   assert.equal(summary.views[0].state, 'frozen')
+  const cellText = workbook.worksheets.flatMap((sheet) => sheet.getSheetValues().flat().map((value) => String(value ?? ''))).join(' ')
+  assert.doesNotMatch(cellText, /staff productivity|Maria Santos|Ana Reyes/i)
   const bytes = await workbook.xlsx.writeBuffer()
   assert.ok(bytes.byteLength > 10000)
 })

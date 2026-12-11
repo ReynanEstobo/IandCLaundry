@@ -45,7 +45,6 @@ function normalizeInput(input) {
     aiInsights: input.aiInsights || [],
     services: operations.services || operations.topServices || [],
     branches: operations.branches || operations.topBranches || [],
-    staff: operations.staffPerformance || [],
     lowStock: operations.lowStockItems || [],
     repeatCustomers: number(operations.repeatCustomers),
     completedOrders: released,
@@ -314,7 +313,7 @@ function addOperationsSheet(workbook, model) {
   const sheet = workbook.addWorksheet('Operations', { properties: { tabColor: { argb: COLORS.purple } } })
   setSheetDefaults(sheet, true)
   sheet.columns = [{ width: 9 }, { width: 28 }, { width: 20 }, { width: 24 }, { width: 18 }, { width: 18 }]
-  titleBand(sheet, 'SERVICE, BRANCH, AND STAFF PERFORMANCE', `${model.reportScope} · ${model.reportPeriod}`, 6)
+  titleBand(sheet, 'SERVICE AND BRANCH PERFORMANCE', `${model.reportScope} · ${model.reportPeriod}`, 6)
   sheet.addRow([])
   sectionBand(sheet, sheet.lastRow.number + 1, 'SERVICE PERFORMANCE', 6, COLORS.purple)
   addTable(sheet,
@@ -328,13 +327,6 @@ function addOperationsSheet(workbook, model) {
     ['Rank', 'Branch', 'Unique Orders', 'Customer Payments Collected'],
     model.branches.map((item, index) => [index + 1, item.name, number(item.orders), number(item.revenue)]),
     { currencyColumns: [4], empty: 'No branch activity is available for this period.' },
-  )
-  sheet.addRow([])
-  sectionBand(sheet, sheet.lastRow.number + 1, 'STAFF PRODUCTIVITY', 6, COLORS.green)
-  addTable(sheet,
-    ['Rank', 'Staff Member', 'Orders Created', 'Released to Customers', 'Created Orders Released'],
-    model.staff.map((item, index) => [index + 1, item.name, number(item.created), number(item.completed), number(item.created) ? number(item.createdReleased) / number(item.created) : 0]),
-    { percentageColumns: [5], empty: 'No staff productivity information is available for this period.' },
   )
   sheet.views = [{ state: 'frozen', ySplit: 2, showGridLines: false }]
   return sheet
@@ -421,7 +413,7 @@ export async function buildAnalyticsWorkbook(input) {
   workbook.company = 'I&C Laundry'
   workbook.title = 'I&C Laundry Management Performance Report'
   workbook.subject = `${model.reportScope} · ${model.reportPeriod}`
-  workbook.description = 'Management report covering cash collections, unique orders, services, branches, staff, inventory, forecasts, and recommended actions.'
+  workbook.description = 'Management report covering cash collections, unique orders, services, branches, inventory, forecasts, and recommended actions.'
   workbook.created = model.generatedAt
   workbook.modified = model.generatedAt
   workbook.calcProperties.fullCalcOnLoad = true
